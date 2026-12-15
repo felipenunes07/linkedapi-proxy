@@ -16,7 +16,7 @@ import {
   STATUS_CONTESTADOS,
   STATUS_QUITADOS,
 } from '../lib/asaas';
-import { statusAoReativar } from '../lib/billing';
+import { aplicarEfeitoDeAcesso, statusAoReativar } from '../lib/billing';
 import { fireAndForget } from '../lib/async';
 import { attemptKey, bumpAttempts } from '../lib/throttle';
 
@@ -407,11 +407,6 @@ const BILLING_OVERDUE_EVENTS = new Set(['PAYMENT_OVERDUE', 'PAYMENT_CHARGEBACK_R
 // pago (access_until), e a faxina pausa quando ele vencer.
 const BILLING_CANCEL_EVENTS = new Set(['SUBSCRIPTION_DELETED', 'SUBSCRIPTION_INACTIVATED']);
 
-// Folga do ciclo mensal: vencimento pago + isto = ate quando a conta serve.
-// Dois dias a mais do que o mes cheio, para o cliente nunca perder acesso por
-// causa da fila do gateway ou de fim de semana.
-const CICLO_COM_FOLGA_MS = 33 * 24 * 60 * 60 * 1000;
-
 eventHooks.post('/billing', async (c) => {
   const denied = await gate(c, 'asaas-access-token', c.env.ASAAS_HOOK_TOKEN, true);
   if (denied) return denied;
@@ -645,53 +640,16 @@ eventHooks.post('/billing', async (c) => {
     }
   }
   if (cancelada) {
-    // Cancelou: o vinculo para de renovar, mas a conta continua servindo ate
-    // o fim do periodo ja pago. Quem pausa e a faxina, quando access_until
-    // vencer. Vinculo ja cancelado nao e reescrito (evento reentregue).
-    await supabaseUpdate(
-      c.env,
-      'billing_subscriptions',
-      { tenant_id: `eq.${sub.tenant_id}`, status: 'neq.canceled' },
-      { status: 'canceled', updated_at: new Date().toISOString() },
-    );
+    await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, { tipo: 'cancelado' });
     return c.json({ ok: true });
   }
-
-  // Ate quando a conta serve: vencimento da cobranca paga (ou hoje) mais um
-  // ciclo com folga. E o que sustenta o "cancelou, usa ate o fim do mes pago".
-  const acessoAte = goesActive
-    ? new Date(
-        (Date.parse(pickString(payment, 'dueDate') ?? '') || Date.now()) + CICLO_COM_FOLGA_MS,
-      ).toISOString()
-    : null;
-
-  await supabaseUpdate(
-    c.env,
-    'billing_subscriptions',
-    { tenant_id: `eq.${sub.tenant_id}` },
-    {
-      status: goesActive ? 'active' : 'overdue',
-      updated_at: new Date().toISOString(),
-      ...(acessoAte ? { access_until: acessoAte } : {}),
-    },
-  );
-
   if (goesOverdue) {
-    // Regra do PRD: inadimplencia PAUSA (nunca deleta). Pausa nao e tocada
-    // pelo hook de status de sessao nem pela reconexao.
-    await supabaseUpdate(
-      c.env,
-      'connected_accounts',
-      { tenant_id: `eq.${sub.tenant_id}`, status: 'eq.active' },
-      { status: 'paused' },
-    );
+    await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, { tipo: 'atrasado' });
   } else {
-    await supabaseUpdate(
-      c.env,
-      'connected_accounts',
-      { tenant_id: `eq.${sub.tenant_id}`, status: 'eq.paused' },
-      { status: 'active' },
-    );
+    await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, {
+      tipo: 'pago',
+      vencimento: pickString(payment, 'dueDate') ?? null,
+    });
 
     // F2.16: cliente que pagou por PIX passa a receber os avisos do Asaas. A
     // assinatura Pix nao debita sozinha (o Asaas emite cobranca nova a cada
