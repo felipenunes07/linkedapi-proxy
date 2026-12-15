@@ -451,6 +451,14 @@ const CASOS: Caso[] = [
     depois: { assinatura: 'overdue', conta: 'paused', acessoAte: null },
   },
   {
+    // Decisao do Felipe em 2026-12-15: o dinheiro voltou, a conta pausa.
+    nome: 'reembolso pausa como a contestacao',
+    antes: { assinatura: 'active', conta: 'active' },
+    asaas: { event: 'PAYMENT_REFUNDED', payment: { subscription: 'sub_1' } },
+    cakto: eventoCakto('refund', { subscription: { id: 'csub_1' } }),
+    depois: { assinatura: 'overdue', conta: 'paused', acessoAte: null },
+  },
+  {
     nome: 'cancelado para de renovar e bloqueia no fim do periodo pago',
     antes: { assinatura: 'active', conta: 'active' },
     asaas: { event: 'SUBSCRIPTION_DELETED', subscription: { id: 'sub_1' } },
@@ -541,15 +549,6 @@ describe('Cakto: assinatura revelada antes do pagamento', () => {
     expect(res.status).toBe(200);
     expect(db.billing[0]!.cakto_subscription_id).toBe('csub_9');
     expect(estado()).toEqual({ assinatura: 'pending', conta: 'paused', acessoAte: null });
-  });
-});
-
-describe('Cakto: reembolso', () => {
-  it('refund pausa a conta como a contestacao (o dinheiro voltou)', async () => {
-    prepara('cakto', { assinatura: 'active', conta: 'active' });
-    const res = await postCakto(eventoCakto('refund', { subscription: { id: 'csub_1' } }));
-    expect(res.status).toBe(200);
-    expect(estado()).toEqual({ assinatura: 'overdue', conta: 'paused', acessoAte: null });
   });
 });
 

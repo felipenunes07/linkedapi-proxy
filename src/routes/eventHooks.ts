@@ -399,8 +399,14 @@ eventHooks.post('/relation', async (c) => {
 // CHECKOUT_PAID (F2.25): o checkout de cartao foi pago.
 // PAYMENT_CHARGEBACK_REQUESTED (review F2.25): o pagador contestou a cobranca
 // do cartao. Mesma regra do atraso: pausa, nunca deleta.
+// PAYMENT_REFUNDED (2026-12-15, decisao do Felipe, igual ao `refund` da
+// Cakto): o dinheiro voltou, a conta pausa. Estorno PARCIAL nao pausa.
 const BILLING_ACTIVE_EVENTS = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED', 'CHECKOUT_PAID']);
-const BILLING_OVERDUE_EVENTS = new Set(['PAYMENT_OVERDUE', 'PAYMENT_CHARGEBACK_REQUESTED']);
+const BILLING_OVERDUE_EVENTS = new Set([
+  'PAYMENT_OVERDUE',
+  'PAYMENT_CHARGEBACK_REQUESTED',
+  'PAYMENT_REFUNDED',
+]);
 // Assinatura encerrada, no painel do gateway ou no app do banco do cliente
 // (F2.37). Antes disso nada disso era escutado: quem cancelasse por fora
 // seguia usando, porque sem cobranca nova nao vem PAYMENT_OVERDUE e nada
