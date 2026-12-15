@@ -45,6 +45,9 @@ function matches(row: Record<string, unknown>, filters: Record<string, string>):
       if (String(row[key]) === value.slice(4)) return false;
     } else if (value.startsWith('in.(')) {
       if (!value.slice(4, -1).split(',').includes(String(row[key]))) return false;
+    } else if (value.startsWith('lt.')) {
+      // Datas ISO em UTC comparam como texto.
+      if (typeof row[key] !== 'string' || !((row[key] as string) < value.slice(3))) return false;
     } else {
       return false;
     }
@@ -110,6 +113,7 @@ import { memoryKV } from './helpers';
 import { enviarBoasVindas } from '../src/lib/portal';
 import { cancelSubscription } from '../src/lib/asaas';
 import { provedorDeVenda, provedorDoVinculo } from '../src/lib/pagamentos';
+import { pausarAcessosVencidos } from '../src/lib/limpeza';
 
 function baseEnv(overrides: Partial<Env> = {}): Env {
   return {
@@ -490,6 +494,53 @@ describe.each(CASOS)('paridade Asaas x Cakto: $nome', (caso) => {
     prepara('cakto', caso.antes);
     expect((await postCakto(caso.cakto)).status).toBe(200);
     expect(estado()).toEqual(caso.depois);
+  });
+});
+
+// Cancelado bloqueia, mas so no fim do periodo pago: ate access_until a conta
+// serve; vencido, a faxina de hora em hora pausa. Mesmo caminho nos dois.
+describe.each([
+  ['Asaas', 'asaas' as const, { event: 'SUBSCRIPTION_DELETED', subscription: { id: 'sub_1' } }],
+  ['Cakto', 'cakto' as const, eventoCakto('subscription_canceled', { subscription: { id: 'csub_1' } })],
+])('paridade: cancelado bloqueia no fim do periodo pago (%s)', (_nome, provedor, evento) => {
+  it('serve ate access_until e pausa quando ele vence', async () => {
+    prepara(provedor, { assinatura: 'active', conta: 'active' });
+    db.billing[0]!.access_until = '2027-01-12T00:00:00.000Z';
+    const res = provedor === 'asaas' ? await postAsaas(evento) : await postCakto(evento);
+    expect(res.status).toBe(200);
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2027-01-11T00:00:00Z'));
+      await pausarAcessosVencidos(baseEnv());
+      expect(estado()).toEqual({
+        assinatura: 'canceled',
+        conta: 'active',
+        acessoAte: '2027-01-12T00:00:00.000Z',
+      });
+
+      vi.setSystemTime(new Date('2027-01-13T00:00:00Z'));
+      await pausarAcessosVencidos(baseEnv());
+      expect(estado()).toEqual({
+        assinatura: 'canceled',
+        conta: 'paused',
+        acessoAte: '2027-01-12T00:00:00.000Z',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('Cakto: assinatura revelada antes do pagamento', () => {
+  it('subscription_created grava o id da assinatura sem mexer no acesso', async () => {
+    prepara('cakto', { assinatura: 'pending', conta: 'paused' });
+    const res = await postCakto(
+      eventoCakto('subscription_created', { callback: 'ref_1', subscription: { id: 'csub_9' } }),
+    );
+    expect(res.status).toBe(200);
+    expect(db.billing[0]!.cakto_subscription_id).toBe('csub_9');
+    expect(estado()).toEqual({ assinatura: 'pending', conta: 'paused', acessoAte: null });
   });
 });
 

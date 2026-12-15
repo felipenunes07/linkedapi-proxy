@@ -625,10 +625,19 @@ async function venderCakto(c: Ctx, pedido: Pedido): Promise<Response> {
     expirationTtl: ANCORA_LOCK_TTL_SECONDS,
   });
   const portal = await criarSessaoDoComprador(c.env, tenantId);
+  return respostaCakto(c, pedido.preco, ref, portal);
+}
+
+function respostaCakto(
+  c: Ctx,
+  preco: number,
+  ref: string,
+  portal: { token: string; expires_at: string } | null,
+): Response {
   c.header('Cache-Control', 'no-store');
   return c.json({
     ok: true,
-    data: { value: pedido.preco, method: 'cakto', checkout_url: linkDeCheckout(c.env, ref), portal },
+    data: { value: preco, method: 'cakto', checkout_url: linkDeCheckout(c.env, ref), portal },
   });
 }
 
@@ -647,12 +656,7 @@ async function reabrirCakto(c: Ctx, ref: string): Promise<Response> {
   if (!linhas[0]) {
     return c.json({ error: 'checkout_in_progress' }, 409);
   }
-  const preco = Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL);
-  c.header('Cache-Control', 'no-store');
-  return c.json({
-    ok: true,
-    data: { value: preco, method: 'cakto', checkout_url: linkDeCheckout(c.env, ref), portal: null },
-  });
+  return respostaCakto(c, Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL), ref, null);
 }
 
 const VENDAS: Record<NomeProvedor, (c: Ctx, pedido: Pedido) => Promise<Response>> = {

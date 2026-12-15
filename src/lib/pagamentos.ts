@@ -85,5 +85,5 @@ export function provedorDeVenda(env: Env): NomeProvedor | null {
 
 // Vinculo sem `provider` e anterior a esta coluna: Asaas.
 export function provedorDoVinculo(v: VinculoCobranca): ProvedorPagamento {
-  return v.provider === 'cakto' ? PROVEDORES.cakto : PROVEDORES.asaas;
+  return PROVEDORES[v.provider && nomeValido(v.provider) ? v.provider : 'asaas'];
 }

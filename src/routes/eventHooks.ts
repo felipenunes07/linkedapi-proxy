@@ -733,7 +733,9 @@ async function processarPedidoCakto(
   pedido: Record<string, unknown>,
 ): Promise<boolean> {
   const efeito = efeitoCakto(event, pedido);
-  if (!efeito) return false;
+  // subscription_created nao muda acesso, mas revela o id da assinatura: sem
+  // ele, renovacao que chegue sem callback nao acharia o tenant.
+  if (!efeito && event !== 'subscription_created') return false;
   const callback = pickString(pedido, 'callback');
   const assinatura = idDaAssinatura(pedido);
 
@@ -783,6 +785,7 @@ async function processarPedidoCakto(
     );
   }
 
+  if (!efeito) return true;
   await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, efeito);
 
   if (efeito.tipo === 'pago') {
