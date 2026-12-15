@@ -16,7 +16,8 @@ import {
   STATUS_CONTESTADOS,
   STATUS_QUITADOS,
 } from '../lib/asaas';
-import { aplicarEfeitoDeAcesso, statusAoReativar } from '../lib/billing';
+import { aplicarEfeitoDeAcesso, statusAoReativar, type EfeitoDeAcesso } from '../lib/billing';
+import { assinaturaValida, metodoDoPedido } from '../lib/cakto';
 import { fireAndForget } from '../lib/async';
 import { attemptKey, bumpAttempts } from '../lib/throttle';
 
@@ -678,4 +679,165 @@ eventHooks.post('/billing', async (c) => {
   }
 
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// POST /hooks/cakto: eventos da Cakto (segundo gateway). Fonte: so a doc
+// oficial (docs.cakto.com.br/conceitos/webhooks). Traduz o evento para o MESMO
+// efeito de acesso do Asaas (aplicarEfeitoDeAcesso); test/cakto.test.ts prova a
+// paridade caso a caso.
+//
+// Autenticacao: X-Cakto-Signature (HMAC-SHA256 do "timestamp.corpo cru" com o
+// secret do webhook, ate 5 min). O `secret` que tambem vem no corpo NAO basta:
+// quem capturasse uma entrega o reusaria com outro corpo.
+//
+// A Cakto nao reenvia resposta nao-2xx (so erro de rede ou timeout de 8 s):
+// evento que nao e nosso, ou que nao muda acesso, volta 200 ignorado.
+// ---------------------------------------------------------------------------
+
+const CAKTO_PAGO = new Set(['purchase_approved', 'subscription_renewed', 'subscription_late_recovered']);
+// Estorno e contestacao: o dinheiro voltou ou esta em disputa. Mesma regra do
+// chargeback do Asaas: pausa, nunca apaga.
+const CAKTO_ATRASADO = new Set(['subscription_late', 'chargeback', 'refund']);
+const CAKTO_CANCELADO = new Set(['subscription_canceled']);
+
+function efeitoCakto(event: string, pedido: Record<string, unknown>): EfeitoDeAcesso | null {
+  if (CAKTO_PAGO.has(event)) {
+    return {
+      tipo: 'pago',
+      vencimento: pickString(pedido, 'due_date') ?? pickString(pedido, 'paidAt'),
+    };
+  }
+  if (CAKTO_ATRASADO.has(event)) return { tipo: 'atrasado' };
+  if (CAKTO_CANCELADO.has(event)) return { tipo: 'cancelado' };
+  return null;
+}
+
+// O formato de data.subscription nao esta na doc (so "objeto | null"): aceita
+// id texto ou numero.
+function idDaAssinatura(pedido: Record<string, unknown>): string | null {
+  const id = asRecord(pedido.subscription).id;
+  if (typeof id === 'string' && id.length > 0) return id;
+  if (typeof id === 'number' && Number.isFinite(id)) return String(id);
+  return null;
+}
+
+interface CaktoRow {
+  tenant_id: string;
+  cakto_subscription_id: string | null;
+}
+
+async function processarPedidoCakto(
+  c: Ctx,
+  event: string,
+  pedido: Record<string, unknown>,
+): Promise<boolean> {
+  const efeito = efeitoCakto(event, pedido);
+  if (!efeito) return false;
+  const callback = pickString(pedido, 'callback');
+  const assinatura = idDaAssinatura(pedido);
+
+  // O tenant sai SO do que nos gravamos: o callback opaco que pusemos no link
+  // do checkout, ou a assinatura que o 1o pagamento revelou (renovacao pode
+  // vir sem callback).
+  const buscar = async (filtro: Record<string, string>) =>
+    (
+      await supabaseSelect<CaktoRow>(c.env, 'billing_subscriptions', {
+        ...filtro,
+        provider: 'eq.cakto',
+        select: 'tenant_id,cakto_subscription_id',
+        limit: '1',
+      })
+    )[0];
+  let sub: CaktoRow | undefined;
+  if (callback) sub = await buscar({ cakto_ref: `eq.${callback}` });
+  if (!sub && assinatura) sub = await buscar({ cakto_subscription_id: `eq.${assinatura}` });
+  if (!sub) {
+    console.error('cakto_unknown_order');
+    return false;
+  }
+  if (await entityThrottled(c, 'billing-sub', sub.tenant_id)) {
+    console.error(`cakto_throttled: ${sub.tenant_id}`);
+    return false;
+  }
+  if (assinatura && sub.cakto_subscription_id && sub.cakto_subscription_id !== assinatura) {
+    console.error(`cakto_subscription_conflict: ${sub.tenant_id}`);
+    return false;
+  }
+
+  if (assinatura && !sub.cakto_subscription_id) {
+    await supabaseUpdate(
+      c.env,
+      'billing_subscriptions',
+      { tenant_id: `eq.${sub.tenant_id}`, cakto_subscription_id: 'is.null' },
+      { cakto_subscription_id: assinatura },
+    );
+  }
+  const pedidoId = pickString(pedido, 'id');
+  if (event === 'purchase_approved' && pedidoId) {
+    await supabaseUpdate(
+      c.env,
+      'billing_subscriptions',
+      { tenant_id: `eq.${sub.tenant_id}`, cakto_order_id: 'is.null' },
+      { cakto_order_id: pedidoId },
+    );
+  }
+
+  await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, efeito);
+
+  if (efeito.tipo === 'pago') {
+    const metodo = metodoDoPedido(pickString(pedido, 'paymentMethod'));
+    if (metodo) {
+      await supabaseUpdate(
+        c.env,
+        'billing_subscriptions',
+        { tenant_id: `eq.${sub.tenant_id}` },
+        { payment_method: metodo },
+      );
+    }
+    const tenantId = sub.tenant_id;
+    fireAndForget(c, () => enviarBoasVindas(c.env, tenantId));
+  }
+  return true;
+}
+
+eventHooks.post('/cakto', async (c) => {
+  const kv = c.env.RATE_LIMIT;
+  if (!kv) return c.json({ error: 'rate_limit_unavailable' }, 500);
+  const secret = c.env.CAKTO_WEBHOOK_SECRET;
+  if (!secret) return c.json({ error: 'hook_unavailable' }, 500);
+
+  // Corpo CRU: a assinatura e sobre os bytes, antes do parse.
+  const corpo = await c.req.text();
+  const valida = await assinaturaValida(
+    secret,
+    c.req.header('x-cakto-timestamp'),
+    c.req.header('x-cakto-signature'),
+    corpo,
+  );
+  if (!valida) return c.json({ error: 'unauthorized' }, 401);
+
+  const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
+  if ((await bumpAttempts(kv, attemptKey('hook-ip', ip))) > HOOK_IP_DAILY_LIMIT) {
+    console.error('cakto_throttled');
+    return c.json({ ok: true, ignored: true });
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(corpo);
+  } catch {
+    return c.json({ error: 'invalid_json' }, 400);
+  }
+  const raiz = asRecord(body);
+  const event = pickString(raiz, 'event');
+  if (!event) return c.json({ error: 'invalid_payload' }, 400);
+
+  // Webhook criado pela API manda `data` objeto; o V2 do painel, uma lista.
+  const pedidos = (Array.isArray(raiz.data) ? raiz.data : [raiz.data]).map(asRecord);
+  let algum = false;
+  for (const pedido of pedidos) {
+    algum = (await processarPedidoCakto(c, event, pedido)) || algum;
+  }
+  return algum ? c.json({ ok: true }) : c.json({ ok: true, ignored: true });
 });

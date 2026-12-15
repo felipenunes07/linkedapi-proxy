@@ -34,6 +34,18 @@ export interface Env {
   // https://api-sandbox.asaas.com/v3 em dev, senao `npm run dev` cria cobranca
   // REAL (achado I6 do review do F2.14).
   ASAAS_BASE_URL?: string;
+  // Qual gateway abre checkout NOVO: 'asaas' (padrao, sem a variavel) ou
+  // 'cakto'. Valor desconhecido desliga o checkout (404). Vinculos existentes
+  // seguem no gateway em que nasceram (coluna billing_subscriptions.provider).
+  PAYMENT_PROVIDER?: string;
+  // Cakto (so docs.cakto.com.br). Credencial OAuth da API (cancelar e consultar
+  // assinatura), oferta mensal cujo link e o checkout, e o secret do webhook
+  // (fields.secret ao registrar). Segredos: so no servidor. Sem os quatro, a
+  // Cakto nao vende.
+  CAKTO_CLIENT_ID?: string;
+  CAKTO_CLIENT_SECRET?: string;
+  CAKTO_OFFER_ID?: string;
+  CAKTO_WEBHOOK_SECRET?: string;
   // Preco mensal por seat, em BRL (default 67).
   PLAN_PRICE_BRL?: string;
   // Chave da API administrativa (operador). Sem ela, /admin nao existe (404).

@@ -8,12 +8,8 @@ import { attemptKey, bumpAttempts } from '../lib/throttle';
 import { fireAndForget } from '../lib/async';
 import { emailValido } from '../lib/documento';
 import { emailConfigured } from '../lib/email';
-import {
-  updateCustomerEmail,
-  getSubscription,
-  cancelSubscription,
-  cancelPixAutomaticAuthorization,
-} from '../lib/asaas';
+import { updateCustomerEmail } from '../lib/asaas';
+import { provedorDoVinculo } from '../lib/pagamentos';
 import { isValidWebhookUrl } from './selfservice';
 import {
   createWebhook,
@@ -719,8 +715,10 @@ portal.post('/switch', async (c) => {
 interface AssinaturaRow {
   status: string;
   payment_method: string | null;
+  provider: string | null;
   asaas_subscription_id: string | null;
   asaas_authorization_id: string | null;
+  cakto_subscription_id: string | null;
   access_until: string | null;
   created_at: string;
 }
@@ -735,7 +733,7 @@ function assinaturaDoTenant(env: Env, tenantId: string): Promise<AssinaturaRow[]
   return supabaseSelect<AssinaturaRow>(env, 'billing_subscriptions', {
     tenant_id: `eq.${tenantId}`,
     select:
-      'status,payment_method,asaas_subscription_id,asaas_authorization_id,access_until,created_at',
+      'status,payment_method,provider,asaas_subscription_id,asaas_authorization_id,cakto_subscription_id,access_until,created_at',
     limit: '1',
   });
 }
@@ -760,11 +758,8 @@ portal.get('/subscription', async (c) => {
   // (no Pix Automatico ela nasce depois da autorizacao). Falha de rede nao
   // derruba a tela: o campo volta nulo.
   let proxima: string | null = null;
-  if (linha.status === 'active' && linha.asaas_subscription_id) {
-    const assinatura = await getSubscription(c.env, linha.asaas_subscription_id).catch(
-      () => null,
-    );
-    proxima = assinatura?.nextDueDate ?? null;
+  if (linha.status === 'active') {
+    proxima = await provedorDoVinculo(linha).proximaCobranca(c.env, linha);
   }
 
   const preco = Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL);
@@ -805,24 +800,8 @@ portal.post('/cancel', async (c) => {
     return c.json({ ok: true, data: { status: 'canceled', access_until: linha.access_until } });
   }
 
-  // Desliga tudo o que pode cobrar de novo: a assinatura e, no Pix
-  // Automatico, a autorizacao que o banco guarda.
-  let desligou = false;
-  if (linha.asaas_subscription_id) {
-    desligou = await cancelSubscription(c.env, linha.asaas_subscription_id).catch(() => false);
-  }
-  if (linha.asaas_authorization_id) {
-    const fim = await cancelPixAutomaticAuthorization(
-      c.env,
-      linha.asaas_authorization_id,
-    ).catch(() => false);
-    desligou = desligou || fim;
-  }
-  if (!linha.asaas_subscription_id && !linha.asaas_authorization_id) {
-    // Vinculo sem nada do lado do gateway (pagamento nunca chegou): cancelar
-    // aqui basta, nao ha cobranca futura para desligar.
-    desligou = true;
-  }
+  // Desliga tudo o que pode cobrar de novo, no gateway em que o vinculo nasceu.
+  const desligou = await provedorDoVinculo(linha).cancelarRenovacao(c.env, linha);
   if (!desligou) {
     console.error(`portal_cancel_gateway_failed: ${s.tenantId}`);
     return c.json({ error: 'billing_unavailable' }, 502);

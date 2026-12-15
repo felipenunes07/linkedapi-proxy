@@ -34,6 +34,15 @@ PUBLIC_BASE_URL="https://cole-aqui-a-url-publica-do-worker"
 # ASAAS_HOOK_TOKEN=""
 # ASAAS_BASE_URL=""        # default https://api.asaas.com/v3 (sandbox: api-sandbox)
 # PLAN_PRICE_BRL="57"
+# Gateway das vendas NOVAS: asaas (padrao) ou cakto. Assinaturas existentes
+# seguem no gateway em que nasceram.
+# PAYMENT_PROVIDER="asaas"
+# Cakto (sem sandbox: a doc manda testar na conta real, com compra de valor
+# baixo e reembolso). Credencial em app.cakto.com.br, Integracoes > API.
+# CAKTO_CLIENT_ID=""
+# CAKTO_CLIENT_SECRET=""
+# CAKTO_OFFER_ID=""        # id da oferta mensal (o checkout e pay.cakto.com.br/<id>)
+# CAKTO_WEBHOOK_SECRET=""  # fields.secret do webhook apontado para /hooks/cakto
 
 # API administrativa (/admin). Sem a chave, as rotas respondem 404.
 # ADMIN_API_KEY=""

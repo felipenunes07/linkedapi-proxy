@@ -95,6 +95,9 @@ describe('faxina de checkouts abandonados', () => {
       // overdue: QR do Pix que venceu sem pagamento (F2.27).
       status: 'in.(pending,canceled,overdue)',
       payment_method: 'in.(card,pix_automatic)',
+      // So o Asaas tem sessao/autorizacao para encerrar. Vinculo da Cakto
+      // cancelado ou em atraso nunca entra (a faxina so saberia consultar o Asaas).
+      provider: 'eq.asaas',
       // BLOQUEANTE #7: vinculo refeito pelo operador (com assinatura) nunca entra.
       asaas_subscription_id: 'is.null',
       order: 'updated_at.asc',

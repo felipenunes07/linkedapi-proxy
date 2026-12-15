@@ -125,6 +125,7 @@ async function aindaAbandonado(env: Env, tenantId: string, limite: string): Prom
     tenant_id: `eq.${tenantId}`,
     status: STATUS_FAXINA,
     payment_method: 'in.(card,pix_automatic)',
+    provider: 'eq.asaas',
     asaas_subscription_id: 'is.null',
     updated_at: `lt.${limite}`,
     select: 'tenant_id',
@@ -145,6 +146,7 @@ export async function limparCheckoutsAbandonados(
   const pendentes = await supabaseSelect<PendenteRow>(env, 'billing_subscriptions', {
     status: STATUS_FAXINA,
     payment_method: 'in.(card,pix_automatic)',
+    provider: 'eq.asaas',
     asaas_subscription_id: 'is.null',
     updated_at: `lt.${limite}`,
     order: 'updated_at.asc',

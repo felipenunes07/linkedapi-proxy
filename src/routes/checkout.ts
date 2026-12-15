@@ -1,8 +1,12 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import type { Env, Variables } from '../types';
-import { supabaseInsert, supabaseDelete, supabaseUpdate } from '../lib/supabase';
+import { supabaseInsert, supabaseDelete, supabaseSelect, supabaseUpdate } from '../lib/supabase';
 import { attemptKey, bumpAttempts } from '../lib/throttle';
 import { hashApiKey } from '../lib/hash';
+import { randomHex32 } from '../lib/random';
+import { linkDeCheckout } from '../lib/cakto';
+import { PROVEDORES, provedorDeVenda, type NomeProvedor } from '../lib/pagamentos';
 import { apenasDigitos, documentoValido, emailValido } from '../lib/documento';
 import {
   createCustomer,
@@ -75,6 +79,26 @@ interface TenantRow {
   id: string;
 }
 
+type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
+
+// O que a rota ja validou (dados, assento, trava, capacidade) e entrega ao
+// gateway que vai vender.
+interface Pedido {
+  nome: string;
+  email: string;
+  documento: string;
+  metodo: 'pix_automatic' | 'card';
+  assento: { tenantId: string; groupId: string } | null;
+  seatToken: string | null;
+  preco: number;
+  kv: KVNamespace;
+  lockKey: string;
+  liberarLock: () => Promise<void>;
+}
+
+// Prefixo do lock quando a venda foi pela Cakto: guarda o callback do link.
+const LOCK_CAKTO = 'cakto:';
+
 // Texto da cobranca no Asaas. Neutro de proposito: o nome do produto ainda e
 // provisorio. O Pix Automatico aceita no maximo 35 caracteres.
 const DESCRICAO_PLANO = 'Plano mensal 1 conta LinkedIn';
@@ -134,7 +158,10 @@ async function criarSessaoDoComprador(
 export const checkout = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 checkout.post('/', async (c) => {
-  if (!c.env.ASAAS_API_KEY) {
+  // Quem vende e configuracao (PAYMENT_PROVIDER, padrao Asaas). Gateway sem
+  // credencial completa, ou nome desconhecido: a rota nem existe.
+  const provedor = provedorDeVenda(c.env);
+  if (!provedor || !PROVEDORES[provedor].vendaConfigurada(c.env)) {
     return c.json({ error: 'not_found' }, 404);
   }
   const kv = c.env.RATE_LIMIT;
@@ -254,6 +281,11 @@ checkout.post('/', async (c) => {
     // duas cobrancas vivas: o checkout anterior e ENCERRADO no Asaas, e
     // comprovado sem pagamento, antes de nascer outro. Requisicao ainda em
     // andamento, checkout pago ou sem como conferir: 409.
+    // Cakto: o link nao morre (nao ha sessao para encerrar), entao a nova
+    // tentativa recebe o MESMO link, sem tenant nem vinculo novos.
+    if (lockAtual.startsWith(LOCK_CAKTO)) {
+      return reabrirCakto(c, lockAtual.slice(LOCK_CAKTO.length));
+    }
     const anterior = lerLock(lockAtual);
     if (!anterior) {
       return c.json({ error: 'checkout_in_progress' }, 409);
@@ -303,6 +335,35 @@ checkout.post('/', async (c) => {
     return c.json({ error: 'internal_error' }, 500);
   }
 
+  return VENDAS[provedor](c, {
+    nome: name.trim(),
+    email: emailNorm,
+    documento,
+    metodo,
+    assento,
+    seatToken: typeof seat_token === 'string' ? seat_token : null,
+    preco: price,
+    kv,
+    lockKey,
+    liberarLock,
+  });
+});
+
+// Venda pelo Asaas: Pix Automatico na nossa tela ou cartao no checkout
+// hospedado (F2.14, F2.18, F2.25). Ordem: cliente (nao cobra) -> tenant ->
+// autorizacao (cobra) -> vinculo.
+async function venderAsaas(c: Ctx, pedido: Pedido): Promise<Response> {
+  const {
+    nome: name,
+    email: emailNorm,
+    documento,
+    metodo,
+    kv,
+    lockKey,
+    liberarLock,
+    preco: price,
+  } = pedido;
+
   // Passo 1 (so Pix): cliente no Asaas. NAO gera cobranca, entao e o lugar
   // certo para descobrir documento/e-mail recusados sem sujar o banco.
   //
@@ -335,40 +396,9 @@ checkout.post('/', async (c) => {
     }
   }
 
-  // Passo 2: tenant. No assento adicional, o token e queimado AQUI (uso unico,
-  // condicional no banco): e o ultimo ponto antes de existir tenant novo, e
-  // nenhuma corrida cria dois assentos com o mesmo token.
-  if (assento && !(await consumirSeatToken(c.env, seat_token as string))) {
-    await liberarLock();
-    return c.json({ error: 'invalid_seat_token' }, 401);
-  }
-  let tenantId: string;
-  try {
-    const rows = await supabaseInsert<TenantRow>(c.env, 'tenants', {
-      name: name.trim(),
-      status: 'active',
-      contact_email: emailNorm,
-      ...(assento ? { group_id: assento.groupId } : {}),
-    });
-    const created = rows[0];
-    if (!created?.id) {
-      throw new Error('tenant_insert_no_row');
-    }
-    tenantId = created.id;
-  } catch {
-    console.error('checkout_tenant_failed');
-    await liberarLock();
-    return c.json({ error: 'internal_error' }, 500);
-  }
-
-  // O grupo tambem precisa ficar gravado no assento de ORIGEM: sem isso a
-  // lista do painel enxergaria so os assentos novos. Condicional (is.null),
-  // entao nao mexe em grupo que ja existe.
-  if (assento) {
-    await garantirGrupo(c.env, assento.tenantId, assento.groupId).catch(() => {
-      console.error('checkout_seat_group_failed');
-    });
-  }
+  // Passo 2: tenant.
+  const tenantId = await criarTenant(c, pedido);
+  if (tenantId instanceof Response) return tenantId;
 
   // CARTAO (F2.25): checkout hospedado do Asaas. O cartao e digitado LA; aqui
   // so criamos a sessao (nada e cobrado ate o pagador concluir) e devolvemos
@@ -519,4 +549,113 @@ checkout.post('/', async (c) => {
     ok: true,
     data: { value: price, method: 'pix_automatic', pix: qr, portal },
   });
-});
+}
+
+// Tenant do comprador, comum aos gateways. No assento adicional (F2.29) o
+// token e queimado aqui. Falha devolve a resposta de erro, com o lock solto.
+async function criarTenant(c: Ctx, pedido: Pedido): Promise<string | Response> {
+  const { nome: name, email: emailNorm, assento, seatToken, liberarLock } = pedido;
+  // Passo 2: tenant. No assento adicional, o token e queimado AQUI (uso unico,
+  // condicional no banco): e o ultimo ponto antes de existir tenant novo, e
+  // nenhuma corrida cria dois assentos com o mesmo token.
+  if (assento && !(await consumirSeatToken(c.env, seatToken as string))) {
+    await liberarLock();
+    return c.json({ error: 'invalid_seat_token' }, 401);
+  }
+  let tenantId: string;
+  try {
+    const rows = await supabaseInsert<TenantRow>(c.env, 'tenants', {
+      name: name.trim(),
+      status: 'active',
+      contact_email: emailNorm,
+      ...(assento ? { group_id: assento.groupId } : {}),
+    });
+    const created = rows[0];
+    if (!created?.id) {
+      throw new Error('tenant_insert_no_row');
+    }
+    tenantId = created.id;
+  } catch {
+    console.error('checkout_tenant_failed');
+    await liberarLock();
+    return c.json({ error: 'internal_error' }, 500);
+  }
+
+  // O grupo tambem precisa ficar gravado no assento de ORIGEM: sem isso a
+  // lista do painel enxergaria so os assentos novos. Condicional (is.null),
+  // entao nao mexe em grupo que ja existe.
+  if (assento) {
+    await garantirGrupo(c.env, assento.tenantId, assento.groupId).catch(() => {
+      console.error('checkout_seat_group_failed');
+    });
+  }
+  return tenantId;
+}
+
+// Venda pela Cakto: o checkout e o link fixo da oferta, com um callback opaco
+// que volta em todo webhook do pedido (docs.cakto.com.br, redirect pos
+// pagamento). Pix, Pix Automatico e cartao sao escolhidos e digitados na pagina
+// da Cakto: nada de pagamento passa por aqui, e a escolha de metodo da nossa
+// tela nao se aplica. Nada e cobrado ate o comprador pagar la, entao nao ha
+// objeto do gateway para desfazer se o vinculo falhar.
+async function venderCakto(c: Ctx, pedido: Pedido): Promise<Response> {
+  const tenantId = await criarTenant(c, pedido);
+  if (tenantId instanceof Response) return tenantId;
+
+  const ref = randomHex32();
+  try {
+    await supabaseInsert(c.env, 'billing_subscriptions', {
+      tenant_id: tenantId,
+      provider: 'cakto',
+      cakto_ref: ref,
+      // Preenchido pelo webhook: o comprador escolhe o metodo na Cakto.
+      payment_method: null,
+      status: 'pending',
+      updated_at: new Date().toISOString(),
+    });
+  } catch {
+    await supabaseDelete(c.env, 'tenants', { id: `eq.${tenantId}` }).catch(() => {
+      console.error(`checkout_orphan_tenant: ${tenantId}`);
+    });
+    await pedido.liberarLock();
+    return c.json({ error: 'billing_unavailable' }, 502);
+  }
+
+  await pedido.kv.put(pedido.lockKey, `${LOCK_CAKTO}${ref}`, {
+    expirationTtl: ANCORA_LOCK_TTL_SECONDS,
+  });
+  const portal = await criarSessaoDoComprador(c.env, tenantId);
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    ok: true,
+    data: { value: pedido.preco, method: 'cakto', checkout_url: linkDeCheckout(c.env, ref), portal },
+  });
+}
+
+// Nova tentativa do mesmo comprador com a venda pela Cakto ainda aberta: o
+// mesmo link. SEM sessao do painel: quem so sabe e-mail e documento de alguem
+// nao pode ganhar sessao do tenant que essa pessoa ainda vai pagar. Quem pagar
+// recebe o acesso no e-mail de boas-vindas.
+async function reabrirCakto(c: Ctx, ref: string): Promise<Response> {
+  const linhas = await supabaseSelect<{ tenant_id: string }>(c.env, 'billing_subscriptions', {
+    provider: 'eq.cakto',
+    cakto_ref: `eq.${ref}`,
+    status: 'eq.pending',
+    select: 'tenant_id',
+    limit: '1',
+  });
+  if (!linhas[0]) {
+    return c.json({ error: 'checkout_in_progress' }, 409);
+  }
+  const preco = Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL);
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    ok: true,
+    data: { value: preco, method: 'cakto', checkout_url: linkDeCheckout(c.env, ref), portal: null },
+  });
+}
+
+const VENDAS: Record<NomeProvedor, (c: Ctx, pedido: Pedido) => Promise<Response>> = {
+  asaas: venderAsaas,
+  cakto: venderCakto,
+};
