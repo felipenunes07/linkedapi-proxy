@@ -399,7 +399,15 @@ eventHooks.post('/relation', async (c) => {
 // PAYMENT_CHARGEBACK_REQUESTED (review F2.25): o pagador contestou a cobranca
 // do cartao. Mesma regra do atraso: pausa, nunca deleta.
 const BILLING_ACTIVE_EVENTS = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED', 'CHECKOUT_PAID']);
-const BILLING_OVERDUE_EVENTS = new Set(['PAYMENT_OVERDUE', 'PAYMENT_CHARGEBACK_REQUESTED']);
+// PAYMENT_REFUNDED (F2.44): estorno integral pausa como o atraso, salvo quando
+// outra cobranca da mesma assinatura e do mesmo vencimento esta paga (era uma
+// cobranca duplicada). Estorno parcial (PAYMENT_PARTIALLY_REFUNDED) e desconto
+// e nao entra aqui.
+const BILLING_OVERDUE_EVENTS = new Set([
+  'PAYMENT_OVERDUE',
+  'PAYMENT_CHARGEBACK_REQUESTED',
+  'PAYMENT_REFUNDED',
+]);
 // Assinatura encerrada, no painel do gateway ou no app do banco do cliente
 // (F2.37). Antes disso nada disso era escutado: quem cancelasse por fora
 // seguia usando, porque sem cobranca nova nao vem PAYMENT_OVERDUE e nada
@@ -610,6 +618,28 @@ eventHooks.post('/billing', async (c) => {
       return c.json({ ok: true, ignored: true });
     }
   }
+  if (event === 'PAYMENT_REFUNDED') {
+    // Duplicada so com prova: o Asaas mostra outra cobranca QUITADA do mesmo
+    // vencimento. Asaas sem resposta ou sem vencimento = pausa (na duvida, o
+    // estorno nao vira mes de graca; o proximo pagamento despausa).
+    const assinatura = subscriptionId ?? sub.asaas_subscription_id ?? undefined;
+    const vencimento =
+      pickString(payment, 'dueDate') ??
+      (paymentId
+        ? ((await getPayment(c.env, paymentId).catch(() => null))?.dueDate ?? null)
+        : null);
+    const cobrancas =
+      assinatura && vencimento
+        ? await listPayments(c.env, { subscription: assinatura }, 50).catch(() => null)
+        : null;
+    const outraPaga = cobrancas?.some(
+      (x) => x.id !== paymentId && x.dueDate === vencimento && STATUS_QUITADOS.has(x.status),
+    );
+    if (outraPaga) {
+      console.error(`billing_refund_duplicate: ${sub.tenant_id}`);
+      return c.json({ ok: true, ignored: true });
+    }
+  }
   if (goesActive && event !== 'CHECKOUT_PAID') {
     // Pagamento que NAO despausa (review F2.27):
     //   - outra cobranca da mesma assinatura VENCIDA com vencimento POSTERIOR
@@ -629,6 +659,12 @@ eventHooks.post('/billing', async (c) => {
       const cobrancas = await listPayments(c.env, { subscription: assinatura }, 50).catch(
         () => null,
       );
+      // Confirmacao reentregue de uma cobranca que ja foi estornada (F2.44):
+      // evento velho, nao despausa.
+      if (paymentId && cobrancas?.some((x) => x.id === paymentId && x.status === 'REFUNDED')) {
+        console.error(`billing_paid_refunded: ${sub.tenant_id}`);
+        return c.json({ ok: true, ignored: true });
+      }
       if (cobrancas?.some((x) => STATUS_CONTESTADOS.has(x.status))) {
         console.error(`billing_chargeback_open: ${sub.tenant_id}`);
         return c.json({ ok: true, ignored: true });
