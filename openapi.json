@@ -547,6 +547,14 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WebhookConfiguredEnvelope"
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "url": "https://meuapp.com.br/webhooks/linkedapi",
+                    "secret": "lk_whsec_3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e",
+                    "note": "Guarde o secret agora: ele assina cada evento (X-Webhook-Signature) e nao sera exibido de novo."
+                  }
                 }
               }
             }
@@ -676,6 +684,57 @@
                     },
                     "data": {
                       "$ref": "#/components/schemas/ChatDetail"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "id": "chat_abc123",
+                    "name": "Fulano de Tal",
+                    "timestamp": "2026-08-01T12:34:56.000Z",
+                    "unread_count": 2,
+                    "archived": 0,
+                    "attendee_provider_id": "ACoAAB1234567890",
+                    "read_only": false,
+                    "pinned": false,
+                    "muted_until": null,
+                    "last_message": {
+                      "id": "msg_abc123",
+                      "chat_id": "chat_abc123",
+                      "sender_id": "ACoAAB1234567890",
+                      "sender_attendee_id": "att_9f8e7d",
+                      "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                      "subject": null,
+                      "timestamp": "2026-08-01T12:34:56.000Z",
+                      "message_type": "MESSAGE",
+                      "is_sender": false,
+                      "seen": true,
+                      "delivered": true,
+                      "edited": false,
+                      "deleted": false,
+                      "hidden": false,
+                      "is_event": false,
+                      "event_type": null,
+                      "reactions": [
+                        {
+                          "value": "👍",
+                          "sender_id": "ACoAAC9876543210",
+                          "is_sender": true
+                        }
+                      ],
+                      "attachments": [
+                        {
+                          "id": "att_doc_01",
+                          "type": "file",
+                          "mimetype": "application/pdf",
+                          "file_name": "proposta.pdf",
+                          "file_size": 184320,
+                          "unavailable": false,
+                          "download_path": "/v1/messages/msg_abc123/attachments/att_doc_01"
+                        }
+                      ],
+                      "quoted": null
                     }
                   }
                 }
@@ -989,6 +1048,51 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "msg_abc123",
+                        "chat_id": "chat_abc123",
+                        "sender_id": "ACoAAB1234567890",
+                        "sender_attendee_id": "att_9f8e7d",
+                        "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                        "subject": null,
+                        "timestamp": "2026-08-01T12:34:56.000Z",
+                        "message_type": "MESSAGE",
+                        "is_sender": false,
+                        "seen": true,
+                        "delivered": true,
+                        "edited": false,
+                        "deleted": false,
+                        "hidden": false,
+                        "is_event": false,
+                        "event_type": null,
+                        "reactions": [
+                          {
+                            "value": "👍",
+                            "sender_id": "ACoAAC9876543210",
+                            "is_sender": true
+                          }
+                        ],
+                        "attachments": [
+                          {
+                            "id": "att_doc_01",
+                            "type": "file",
+                            "mimetype": "application/pdf",
+                            "file_name": "proposta.pdf",
+                            "file_size": 184320,
+                            "unavailable": false,
+                            "download_path": "/v1/messages/msg_abc123/attachments/att_doc_01"
+                          }
+                        ],
+                        "quoted": null
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
+                  }
                 }
               }
             }
@@ -1077,6 +1181,12 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MessageSentEnvelope"
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "message_id": "msg_def456"
+                  }
                 }
               }
             }
@@ -1155,6 +1265,37 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "att_9f8e7d",
+                        "provider_id": "ACoAAB1234567890",
+                        "name": "Fulano de Tal",
+                        "is_self": false,
+                        "hidden": false,
+                        "profile_url": "https://www.linkedin.com/in/fulano-de-tal",
+                        "picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000",
+                        "occupation": "Head de Vendas na Empresa X",
+                        "network_distance": "FIRST_DEGREE",
+                        "is_company": false
+                      },
+                      {
+                        "id": "att_1a2b3c",
+                        "provider_id": "ACoAAC9876543210",
+                        "name": "Ana Lima",
+                        "is_self": true,
+                        "hidden": false,
+                        "profile_url": "https://www.linkedin.com/in/ana-lima",
+                        "picture_url": null,
+                        "occupation": "Consultora de Growth",
+                        "network_distance": "SELF",
+                        "is_company": false
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -1218,6 +1359,46 @@
                     "data": {
                       "$ref": "#/components/schemas/Message"
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "id": "msg_abc123",
+                    "chat_id": "chat_abc123",
+                    "sender_id": "ACoAAB1234567890",
+                    "sender_attendee_id": "att_9f8e7d",
+                    "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                    "subject": null,
+                    "timestamp": "2026-08-01T12:34:56.000Z",
+                    "message_type": "MESSAGE",
+                    "is_sender": false,
+                    "seen": true,
+                    "delivered": true,
+                    "edited": false,
+                    "deleted": false,
+                    "hidden": false,
+                    "is_event": false,
+                    "event_type": null,
+                    "reactions": [
+                      {
+                        "value": "👍",
+                        "sender_id": "ACoAAC9876543210",
+                        "is_sender": true
+                      }
+                    ],
+                    "attachments": [
+                      {
+                        "id": "att_doc_01",
+                        "type": "file",
+                        "mimetype": "application/pdf",
+                        "file_name": "proposta.pdf",
+                        "file_size": 184320,
+                        "unavailable": false,
+                        "download_path": "/v1/messages/msg_abc123/attachments/att_doc_01"
+                      }
+                    ],
+                    "quoted": null
                   }
                 }
               }
@@ -1618,6 +1799,27 @@
                       "$ref": "#/components/schemas/Me"
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "provider_id": "ACoAAC9876543210",
+                    "public_identifier": "ana-lima",
+                    "first_name": "Ana",
+                    "last_name": "Lima",
+                    "headline": "Consultora de Growth",
+                    "location": "Sao Paulo, Sao Paulo, Brasil",
+                    "email": "ana@empresa.com.br",
+                    "profile_picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000",
+                    "premium": true,
+                    "open_profile": false,
+                    "organizations": [
+                      {
+                        "id": "98765432",
+                        "name": "Lima Growth"
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -1670,6 +1872,14 @@
                     "data": {
                       "$ref": "#/components/schemas/InmailBalance"
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "premium": 5,
+                    "sales_navigator": null,
+                    "recruiter": null
                   }
                 }
               }
@@ -1754,6 +1964,46 @@
                     "data": {
                       "$ref": "#/components/schemas/Profile"
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "provider_id": "ACoAAB1234567890",
+                    "public_identifier": "fulano-de-tal",
+                    "member_urn": "urn:li:member:123456789",
+                    "first_name": "Fulano",
+                    "last_name": "de Tal",
+                    "headline": "Head de Vendas na Empresa X",
+                    "summary": "Ajudo times B2B a vender com previsibilidade.",
+                    "location": "Belo Horizonte, Minas Gerais, Brasil",
+                    "public_profile_url": "https://www.linkedin.com/in/fulano-de-tal",
+                    "profile_picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000",
+                    "network_distance": "SECOND_DEGREE",
+                    "is_relationship": false,
+                    "invitation": null,
+                    "can_send_inmail": true,
+                    "is_open_profile": false,
+                    "is_premium": true,
+                    "connections_count": 500,
+                    "follower_count": 3240,
+                    "shared_connections_count": 12,
+                    "contact_info": {
+                      "emails": [],
+                      "phones": []
+                    },
+                    "websites": [
+                      "https://empresax.com.br"
+                    ],
+                    "work_experience": [
+                      {
+                        "company": "Empresa X",
+                        "position": "Head de Vendas",
+                        "location": "Belo Horizonte",
+                        "start": "2022-03",
+                        "end": null
+                      }
+                    ]
                   }
                 }
               }
@@ -1862,6 +2112,36 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "7332661864792854528",
+                        "social_id": "urn:li:activity:7332661864792854528",
+                        "share_url": "https://www.linkedin.com/posts/fulano-de-tal_vendas-activity-7332661864792854528-AbCd",
+                        "text": "Tres coisas que aprendi prospectando no LinkedIn este ano.",
+                        "date": "2d",
+                        "parsed_datetime": "2026-07-30T09:15:00.000Z",
+                        "reaction_counter": 148,
+                        "comment_counter": 23,
+                        "repost_counter": 5,
+                        "impressions_counter": null,
+                        "user_reacted": null,
+                        "author": {
+                          "id": "ACoAAB1234567890",
+                          "name": "Fulano de Tal",
+                          "public_identifier": "fulano-de-tal",
+                          "is_company": false,
+                          "headline": "Head de Vendas na Empresa X"
+                        },
+                        "attachments": [],
+                        "is_repost": false
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
+                  }
                 }
               }
             }
@@ -1969,6 +2249,29 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "7332670000000000001",
+                        "post_id": "7332661864792854528",
+                        "text": "Concordo demais com o ponto 2.",
+                        "date": "1d",
+                        "author": "Beltrana Souza",
+                        "author_details": {
+                          "id": "ACoAAD5555555555",
+                          "headline": "Fundadora na Startup Y",
+                          "profile_url": "https://www.linkedin.com/in/beltrana-souza",
+                          "network_distance": "SECOND_DEGREE"
+                        },
+                        "reaction_counter": 4,
+                        "reply_counter": 1
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
+                  }
                 }
               }
             }
@@ -2075,6 +2378,26 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "value": "LIKE",
+                        "post_id": "7332661864792854528",
+                        "comment_id": null,
+                        "author": {
+                          "id": "ACoAAD5555555555",
+                          "name": "Beltrana Souza",
+                          "headline": "Fundadora na Startup Y",
+                          "profile_url": "https://www.linkedin.com/in/beltrana-souza",
+                          "network_distance": "SECOND_DEGREE"
+                        }
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
                   }
                 }
               }
@@ -2203,6 +2526,62 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "chat_abc123",
+                        "name": "Fulano de Tal",
+                        "timestamp": "2026-08-01T12:34:56.000Z",
+                        "unread_count": 2,
+                        "archived": 0,
+                        "attendee_provider_id": "ACoAAB1234567890",
+                        "read_only": false,
+                        "pinned": false,
+                        "muted_until": null,
+                        "last_message": {
+                          "id": "msg_abc123",
+                          "chat_id": "chat_abc123",
+                          "sender_id": "ACoAAB1234567890",
+                          "sender_attendee_id": "att_9f8e7d",
+                          "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                          "subject": null,
+                          "timestamp": "2026-08-01T12:34:56.000Z",
+                          "message_type": "MESSAGE",
+                          "is_sender": false,
+                          "seen": true,
+                          "delivered": true,
+                          "edited": false,
+                          "deleted": false,
+                          "hidden": false,
+                          "is_event": false,
+                          "event_type": null,
+                          "reactions": [
+                            {
+                              "value": "👍",
+                              "sender_id": "ACoAAC9876543210",
+                              "is_sender": true
+                            }
+                          ],
+                          "attachments": [
+                            {
+                              "id": "att_doc_01",
+                              "type": "file",
+                              "mimetype": "application/pdf",
+                              "file_name": "proposta.pdf",
+                              "file_size": 184320,
+                              "unavailable": false,
+                              "download_path": "/v1/messages/msg_abc123/attachments/att_doc_01"
+                            }
+                          ],
+                          "quoted": null
+                        }
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
+                  }
                 }
               }
             }
@@ -2326,6 +2705,51 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "msg_abc123",
+                        "chat_id": "chat_abc123",
+                        "sender_id": "ACoAAB1234567890",
+                        "sender_attendee_id": "att_9f8e7d",
+                        "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                        "subject": null,
+                        "timestamp": "2026-08-01T12:34:56.000Z",
+                        "message_type": "MESSAGE",
+                        "is_sender": false,
+                        "seen": true,
+                        "delivered": true,
+                        "edited": false,
+                        "deleted": false,
+                        "hidden": false,
+                        "is_event": false,
+                        "event_type": null,
+                        "reactions": [
+                          {
+                            "value": "👍",
+                            "sender_id": "ACoAAC9876543210",
+                            "is_sender": true
+                          }
+                        ],
+                        "attachments": [
+                          {
+                            "id": "att_doc_01",
+                            "type": "file",
+                            "mimetype": "application/pdf",
+                            "file_name": "proposta.pdf",
+                            "file_size": 184320,
+                            "unavailable": false,
+                            "download_path": "/v1/messages/msg_abc123/attachments/att_doc_01"
+                          }
+                        ],
+                        "quoted": null
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
                   }
                 }
               }
@@ -2495,6 +2919,38 @@
                       "$ref": "#/components/schemas/Company"
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "id": "1035",
+                    "name": "Empresa X",
+                    "public_identifier": "empresa-x",
+                    "profile_url": "https://www.linkedin.com/company/empresa-x",
+                    "description": "Software de gestao comercial para PMEs.",
+                    "tagline": "Venda com previsibilidade",
+                    "website": "https://empresax.com.br",
+                    "industry": [
+                      "Software"
+                    ],
+                    "employee_count": 180,
+                    "employee_count_range": {
+                      "from": 51,
+                      "to": 200
+                    },
+                    "followers_count": 12450,
+                    "locations": [
+                      {
+                        "city": "Belo Horizonte",
+                        "country": "BR",
+                        "is_headquarter": true
+                      }
+                    ],
+                    "messaging": {
+                      "is_enabled": true
+                    },
+                    "is_following": false
+                  }
                 }
               }
             }
@@ -2601,6 +3057,35 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "7332661864792854528",
+                        "social_id": "urn:li:activity:7332661864792854528",
+                        "share_url": "https://www.linkedin.com/posts/fulano-de-tal_vendas-activity-7332661864792854528-AbCd",
+                        "text": "Tres coisas que aprendi prospectando no LinkedIn este ano.",
+                        "date": "2d",
+                        "parsed_datetime": "2026-07-30T09:15:00.000Z",
+                        "reaction_counter": 148,
+                        "comment_counter": 23,
+                        "repost_counter": 5,
+                        "impressions_counter": null,
+                        "user_reacted": null,
+                        "author": {
+                          "id": "1035",
+                          "name": "Empresa X",
+                          "public_identifier": "empresa-x",
+                          "is_company": true
+                        },
+                        "attachments": [],
+                        "is_repost": false
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
                   }
                 }
               }
@@ -2751,6 +3236,31 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "type": "PEOPLE",
+                        "id": "ACoAAB1234567890",
+                        "name": "Fulano de Tal",
+                        "public_identifier": "fulano-de-tal",
+                        "headline": "Head de Vendas na Empresa X",
+                        "location": "Belo Horizonte, Minas Gerais, Brasil",
+                        "industry": null,
+                        "network_distance": "SECOND_DEGREE",
+                        "profile_url": "https://www.linkedin.com/in/fulano-de-tal",
+                        "profile_picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000",
+                        "followers_count": 3240,
+                        "shared_connections_count": 12,
+                        "pending_invitation": false,
+                        "premium": true
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ",
+                    "total_count": 1280
+                  }
                 }
               }
             }
@@ -2858,6 +3368,23 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "104746682",
+                        "title": "Belo Horizonte, Minas Gerais, Brasil",
+                        "picture_url": null
+                      },
+                      {
+                        "id": "106057199",
+                        "title": "Brasil",
+                        "picture_url": null
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -2961,6 +3488,26 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "provider_id": "ACoAAB1234567890",
+                        "public_identifier": "fulano-de-tal",
+                        "first_name": "Fulano",
+                        "last_name": "de Tal",
+                        "headline": "Head de Vendas na Empresa X",
+                        "public_profile_url": "https://www.linkedin.com/in/fulano-de-tal",
+                        "profile_picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000",
+                        "member_urn": "urn:li:member:123456789",
+                        "connection_urn": "urn:li:fsd_connection:ACoAAB1234567890",
+                        "connected_at": 1722510896000
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
+                  }
                 }
               }
             }
@@ -3055,6 +3602,21 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "provider_id": "ACoAAD5555555555",
+                        "name": "Beltrana Souza",
+                        "headline": "Fundadora na Startup Y",
+                        "profile_url": "https://www.linkedin.com/in/beltrana-souza",
+                        "profile_picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000"
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
+                  }
                 }
               }
             }
@@ -3148,6 +3710,25 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "7330000000000000123",
+                        "date": "3d",
+                        "parsed_datetime": "2026-07-29T18:02:00.000Z",
+                        "invitation_text": "Oi! Trabalhamos com o mesmo publico, vamos nos conectar?",
+                        "invited_user": "Fulano de Tal",
+                        "invited_user_id": "ACoAAB1234567890",
+                        "invited_user_public_id": "fulano-de-tal",
+                        "invited_user_description": "Head de Vendas na Empresa X",
+                        "invited_user_profile_picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000"
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
                   }
                 }
               }
@@ -3320,6 +3901,32 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "7330000000000000123",
+                        "date": "3d",
+                        "parsed_datetime": "2026-07-29T18:02:00.000Z",
+                        "invitation_text": "Oi, Ana! Gostei do seu conteudo.",
+                        "invited_user": "Ana Lima",
+                        "invited_user_id": "ACoAAC9876543210",
+                        "invited_user_public_id": "ana-lima",
+                        "invited_user_description": "Consultora de Growth",
+                        "invited_user_profile_picture_url": null,
+                        "inviter": {
+                          "name": "Fulano de Tal",
+                          "provider_id": "ACoAAB1234567890",
+                          "public_identifier": "fulano-de-tal",
+                          "description": "Head de Vendas na Empresa X"
+                        },
+                        "shared_secret": "vKXy1a2B"
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
                   }
                 }
               }
@@ -3627,6 +4234,31 @@
                       "$ref": "#/components/schemas/Post"
                     }
                   }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "id": "7332661864792854528",
+                    "social_id": "urn:li:activity:7332661864792854528",
+                    "share_url": "https://www.linkedin.com/posts/fulano-de-tal_vendas-activity-7332661864792854528-AbCd",
+                    "text": "Tres coisas que aprendi prospectando no LinkedIn este ano.",
+                    "date": "2d",
+                    "parsed_datetime": "2026-07-30T09:15:00.000Z",
+                    "reaction_counter": 148,
+                    "comment_counter": 23,
+                    "repost_counter": 5,
+                    "impressions_counter": null,
+                    "user_reacted": null,
+                    "author": {
+                      "id": "ACoAAB1234567890",
+                      "name": "Fulano de Tal",
+                      "public_identifier": "fulano-de-tal",
+                      "is_company": false,
+                      "headline": "Head de Vendas na Empresa X"
+                    },
+                    "attachments": [],
+                    "is_repost": false
+                  }
                 }
               }
             }
@@ -3754,6 +4386,29 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "id": "7332670000000000001",
+                        "post_id": "7332661864792854528",
+                        "text": "Concordo demais com o ponto 2.",
+                        "date": "1d",
+                        "author": "Beltrana Souza",
+                        "author_details": {
+                          "id": "ACoAAD5555555555",
+                          "headline": "Fundadora na Startup Y",
+                          "profile_url": "https://www.linkedin.com/in/beltrana-souza",
+                          "network_distance": "SECOND_DEGREE"
+                        },
+                        "reaction_counter": 4,
+                        "reply_counter": 1
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
                   }
                 }
               }
@@ -4005,6 +4660,26 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "items": [
+                      {
+                        "value": "LIKE",
+                        "post_id": "7332661864792854528",
+                        "comment_id": null,
+                        "author": {
+                          "id": "ACoAAD5555555555",
+                          "name": "Beltrana Souza",
+                          "headline": "Fundadora na Startup Y",
+                          "profile_url": "https://www.linkedin.com/in/beltrana-souza",
+                          "network_distance": "SECOND_DEGREE"
+                        }
+                      }
+                    ],
+                    "cursor": "eyJwYWdlIjoyfQ"
                   }
                 }
               }
