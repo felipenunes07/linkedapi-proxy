@@ -664,7 +664,7 @@ function postCheckout(env: Env, body: unknown = PEDIDO) {
 
 describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
   const envCakto = (o: Partial<Env> = {}) =>
-    baseEnv({ PAYMENT_PROVIDER: 'cakto', PLAN_PRICE_BRL: '57', ...o });
+    baseEnv({ PAYMENT_PROVIDER: 'cakto', PLAN_PRICE_BRL: '67', ...o });
 
   it('devolve o link da oferta com um callback opaco e grava o vinculo pendente da Cakto', async () => {
     const res = await postCheckout(envCakto());
@@ -676,7 +676,7 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     // Opaco e sem dado pessoal (doc: so letras, digitos e ._~-, ate 255).
     expect(ref).toMatch(/^[0-9a-f]{64}$/);
     expect(corpo.data.method).toBe('cakto');
-    expect(corpo.data.value).toBe(57);
+    expect(corpo.data.value).toBe(67);
     expect(db.billing).toEqual([
       expect.objectContaining({ provider: 'cakto', status: 'pending', cakto_ref: ref }),
     ]);

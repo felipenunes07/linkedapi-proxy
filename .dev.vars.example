@@ -33,7 +33,7 @@ PUBLIC_BASE_URL="https://cole-aqui-a-url-publica-do-worker"
 # ASAAS_API_KEY=""
 # ASAAS_HOOK_TOKEN=""
 # ASAAS_BASE_URL=""        # default https://api.asaas.com/v3 (sandbox: api-sandbox)
-# PLAN_PRICE_BRL="57"
+# PLAN_PRICE_BRL="67"
 # Gateway das vendas NOVAS: asaas (padrao) ou cakto. Assinaturas existentes
 # seguem no gateway em que nasceram.
 # PAYMENT_PROVIDER="asaas"

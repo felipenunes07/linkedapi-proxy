@@ -43,14 +43,14 @@ A ideia é trocar o nome exibido pelo nome fantasia, subir logo e cores e já pr
 - **Variante mais integrada:** o campo do cartão da Stripe fica dentro da nossa página. Mesmo assim continuamos no nível mais simples de segurança de cartão (SAQ A), porque o campo roda num quadro isolado da Stripe [fato: https://stripe.com/guides/pci-compliance].
 - **O que exige de gente:** abrir uma conta Stripe Brasil em nome da empresa. Os documentos pedidos são [não verificado]. [inferência] Deve pedir CNPJ, dados do sócio e conta bancária, como qualquer processador de pagamento.
 - **Esforço de código:** médio na página hospedada, porque é um segundo provedor, com avisos de pagamento próprios e dois sistemas para conferir. Na variante dentro da nossa página, o esforço é alto.
-- **Custo conhecido:** cartão nacional custa 3,99% + R$ 0,39 por cobrança, mais 0,7% pelo módulo de assinaturas. O domínio próprio é opcional e custa US$ 10/mês [fato: https://stripe.com/br/pricing]. Numa cobrança de R$ 57, dá cerca de R$ 3,06 [inferência, conta nossa].
+- **Custo conhecido:** cartão nacional custa 3,99% + R$ 0,39 por cobrança, mais 0,7% pelo módulo de assinaturas. O domínio próprio é opcional e custa US$ 10/mês [fato: https://stripe.com/br/pricing]. Numa cobrança de R$ 67, dá cerca de R$ 3,53 [inferência, conta nossa].
 - **Pix Automático na nossa página:** sim, fica no Asaas. A Stripe diz que o Pix Automático não está disponível no Brasil [fato: https://docs.stripe.com/payments/pix]. Passamos a ter dois provedores.
 
 ### Opção C: Pagar.me só para o cartão
 - **Como fica para o cliente:** link hospedado com o nosso logo e duas cores. Só o nome é obrigatório, e endereço e telefone são opcionais [fato: https://docs.pagar.me/reference/create-link]. Não achamos domínio próprio nem portal do cliente.
 - **O que exige de gente:** uma conta Pagar.me da empresa [inferência].
 - **Esforço de código:** médio.
-- **Custo conhecido:** plano Essencial com crédito à vista a 4,19%, sem mensalidade [fato: https://www.pagar.me/ofertas]. Numa cobrança de R$ 57, dá cerca de R$ 2,39 [inferência]. Se essa taxa vale também para cobrança recorrente é [não verificado].
+- **Custo conhecido:** plano Essencial com crédito à vista a 4,19%, sem mensalidade [fato: https://www.pagar.me/ofertas]. Numa cobrança de R$ 67, dá cerca de R$ 2,81 [inferência]. Se essa taxa vale também para cobrança recorrente é [não verificado].
 - **Pix Automático na nossa página:** sim, fica no Asaas, porque as assinaturas da Pagar.me não aceitam Pix [fato: https://docs.pagar.me/docs/assinatura]. Dois provedores.
 
 ### Opção D: Mercado Pago
@@ -58,14 +58,14 @@ A ideia é trocar o nome exibido pelo nome fantasia, subir logo e cores e já pr
 - **Cartão na nossa página:** existe essa possibilidade, também no nível SAQ A [fato: https://www.mercadopago.com.br/developers/pt/docs/security/pci].
 - **O que exige de gente:** uma conta Mercado Pago da empresa [inferência].
 - **Esforço de código:** médio. Com o cartão dentro da nossa página, é alto.
-- **Custo conhecido:** crédito a 3,98% recebendo em 30 dias (cerca de R$ 2,27 em R$ 57) ou 4,98% recebendo na hora [fato: https://www.mercadopago.com.br/ferramentas-para-vender/check-out].
+- **Custo conhecido:** crédito a 3,98% recebendo em 30 dias (cerca de R$ 2,67 em R$ 67) ou 4,98% recebendo na hora [fato: https://www.mercadopago.com.br/ferramentas-para-vender/check-out].
 - **Pix Automático:** as assinaturas aceitam Pix, mas se é Pix Automático é [não verificado]. Na prática, o Pix continuaria no Asaas.
 
 ### Opção E: Vindi, trocando tudo por um provedor só
 - **Como fica para o cliente:** página de pagamento personalizável, inclusive para assinaturas [fato: https://blog.vindi.com.br/pagina-de-pagamentos/]. Tem Pix Automático [fato: https://vindi.com.br/formas-de-pagamentos/pix/].
 - **O que exige de gente:** uma conta Vindi nova, além de migrar o Pix que hoje já funciona.
 - **Esforço de código:** alto, porque é uma migração completa.
-- **Custo conhecido:** o plano com API é o Pro, de R$ 499/mês. O cartão sai a partir de 2,75% + R$ 0,39 [fato: https://vindi.com.br/precos/]. [inferência] R$ 499/mês é a receita de uns 9 assinantes, então só compensa com uma base bem maior.
+- **Custo conhecido:** o plano com API é o Pro, de R$ 499/mês. O cartão sai a partir de 2,75% + R$ 0,39 [fato: https://vindi.com.br/precos/]. [inferência] R$ 499/mês é a receita de uns 7 assinantes, então só compensa com uma base bem maior.
 - **Pix Automático na nossa página:** tem Pix Automático, mas manter o QR na nossa tela é [não verificado].
 
 ### Descartada: Iugu
@@ -73,13 +73,13 @@ Não publica taxas, e na fatura do cartão do cliente sempre aparece "Iugu*" [fa
 
 ### Resumo
 
-| Opção | Marca própria no pagamento | Código | Custo por cobrança de R$ 57 | Pix continua na nossa página |
+| Opção | Marca própria no pagamento | Código | Custo por cobrança de R$ 67 | Pix continua na nossa página |
 |---|---|---|---|---|
 | A. Asaas ajustado | Parcial, e o logo no checkout não foi confirmado | Baixo | Taxa atual (não levantada) | Sim |
-| B. Stripe | Completa: nome, logo, cores, domínio e portal | Médio | cerca de R$ 3,06 | Sim, no Asaas |
-| C. Pagar.me | Logo e cores, sem portal | Médio | cerca de R$ 2,39 | Sim, no Asaas |
-| D. Mercado Pago | Não verificado | Médio | cerca de R$ 2,27 (em 30 dias) | Sim, no Asaas |
-| E. Vindi | Sim | Alto | cerca de R$ 1,96 + R$ 499/mês | A confirmar |
+| B. Stripe | Completa: nome, logo, cores, domínio e portal | Médio | cerca de R$ 3,53 | Sim, no Asaas |
+| C. Pagar.me | Logo e cores, sem portal | Médio | cerca de R$ 2,81 | Sim, no Asaas |
+| D. Mercado Pago | Não verificado | Médio | cerca de R$ 2,67 (em 30 dias) | Sim, no Asaas |
+| E. Vindi | Sim | Alto | cerca de R$ 2,23 + R$ 499/mês | A confirmar |
 
 ## 3. Recomendação
 
@@ -99,12 +99,12 @@ Por quê:
 - É a única opção com documentação clara para quatro coisas: nome de exibição livre, logo e cores, domínio próprio e portal de autoatendimento pronto.
 - É o mesmo modelo da Unipile e da Linked API, que o cliente desse mercado já conhece.
 - O Pix Automático continua na nossa página, pelo Asaas.
-- Custa uns R$ 0,67 a mais por cobrança do que a Pagar.me [inferência]. A Pagar.me fica como plano B, caso o senhor prefira pagar menos e abrir mão do portal.
+- Custa uns R$ 0,72 a mais por cobrança do que a Pagar.me [inferência]. A Pagar.me fica como plano B, caso o senhor prefira pagar menos e abrir mão do portal.
 
 **O que o senhor precisa decidir:**
 1. A FTX tem nome fantasia registrado na Receita, e qual é? Sem isso, o Asaas nunca vai mostrar "Playbook API".
 2. Aceita dois provedores, com dois painéis e dois extratos: Asaas para o Pix e Stripe para o cartão?
-3. Aceita cerca de R$ 3,06 por cobrança no cartão? Para comparar, precisamos levantar a taxa que o Asaas cobra hoje.
+3. Aceita cerca de R$ 3,53 por cobrança no cartão? Para comparar, precisamos levantar a taxa que o Asaas cobra hoje.
 4. Quer endereço próprio na página de pagamento, por US$ 10/mês?
 5. Quem abre e fica responsável pela conta Stripe, com os dados da empresa, do sócio e da conta bancária?
 6. Qual é o nome definitivo do produto e qual é o logo? Os dois vão aparecer na página de pagamento.
