@@ -154,3 +154,121 @@ describe('exemplos da doc', () => {
     expect(erros).toEqual([]);
   });
 });
+
+// Fontes da cadeia do /v1 (auth, conta escolhida, limites, entrada, erros da
+// origem e as rotas). Codigo de erro que uma delas devolve e a doc nao cita
+// deixa o integrador sem saber o que fazer com ele.
+import fonteIndex from '../src/index.ts?raw';
+import fonteAuth from '../src/middleware/auth.ts?raw';
+import fonteRateLimit from '../src/middleware/rateLimit.ts?raw';
+import fonteContas from '../src/lib/contas.ts?raw';
+import fonteTenants from '../src/lib/tenants.ts?raw';
+import fonteEntrada from '../src/lib/entrada.ts?raw';
+import fonteErros from '../src/lib/erros.ts?raw';
+import fonteLinkedin from '../src/routes/linkedin.ts?raw';
+import fonteSelfservice from '../src/routes/selfservice.ts?raw';
+import fonteRotaContas from '../src/routes/contas.ts?raw';
+import {
+  CAMPOS_BUSCA_EMPRESA,
+  CAMPOS_BUSCA_PESSOA,
+  CAMPOS_COMENTARIO,
+  CAMPOS_EMPRESA,
+  CAMPOS_PERFIL,
+  CAMPOS_POST,
+} from '../src/lib/projecoes';
+import { WEBHOOK_EVENTS } from '../src/lib/clientWebhooks';
+
+describe('doc completa', () => {
+  type No = Record<string, unknown>;
+  async function carregar() {
+    return (await (await app.request('/openapi.json', {}, env)).json()) as {
+      info: { description: string };
+      paths: Record<string, Record<string, No>>;
+      components: { schemas: Record<string, No> };
+      webhooks?: Record<string, Record<string, No>>;
+    };
+  }
+
+  // Codigos fora do /v1 que moram nos mesmos arquivos (CORS da landing).
+  const FORA_DO_V1 = new Set(['forbidden_origin']);
+
+  function codigosDoCodigo(): Set<string> {
+    const fontes = [
+      fonteIndex, fonteAuth, fonteRateLimit, fonteContas, fonteTenants,
+      fonteEntrada, fonteErros, fonteLinkedin, fonteSelfservice, fonteRotaContas,
+    ];
+    const codigos = new Set<string>();
+    for (const fonte of fontes) {
+      // `error: 'a'` e as unioes de tipo `error: 'a' | 'b'`.
+      for (const m of fonte.matchAll(/error: *('[a-z_]+'(?: *\| *'[a-z_]+')*)/g)) {
+        for (const c of m[1]!.matchAll(/'([a-z_]+)'/g)) codigos.add(c[1]!);
+      }
+    }
+    // `invalid_${nome}` do id no caminho: um codigo por parametro de rota.
+    for (const r of app.routes) {
+      if (!r.path.startsWith('/v1/')) continue;
+      for (const p of r.path.matchAll(/:([a-z_]+)/g)) codigos.add(`invalid_${p[1]}`);
+    }
+    for (const c of FORA_DO_V1) codigos.delete(c);
+    return codigos;
+  }
+
+  it('todo codigo de erro que o /v1 devolve esta na tabela de erros da introducao', async () => {
+    const spec = await carregar();
+    const codigos = codigosDoCodigo();
+    expect(codigos.size).toBeGreaterThan(50);
+    const faltando = [...codigos].filter((c) => !spec.info.description.includes(`| \`${c}\` |`));
+    expect(faltando).toEqual([]);
+  });
+
+  it('todo campo que a projecao devolve esta no schema da resposta', async () => {
+    const spec = await carregar();
+    const pares: Array<[string, readonly string[]]> = [
+      ['Profile', CAMPOS_PERFIL],
+      ['Company', CAMPOS_EMPRESA],
+      ['Post', CAMPOS_POST],
+      ['Comment', CAMPOS_COMENTARIO],
+      ['SearchResult', [...CAMPOS_BUSCA_PESSOA, ...CAMPOS_BUSCA_EMPRESA]],
+    ];
+    const faltando: string[] = [];
+    for (const [schema, campos] of pares) {
+      const props = (spec.components.schemas[schema]?.properties ?? {}) as No;
+      for (const campo of campos) if (!(campo in props)) faltando.push(`${schema}.${campo}`);
+    }
+    expect(faltando).toEqual([]);
+  });
+
+  it('todo evento de webhook tem payload documentado, com exemplo que bate com o schema', async () => {
+    const spec = await carregar();
+    const webhooks = spec.webhooks ?? {};
+    const problemas: string[] = [];
+    for (const evento of WEBHOOK_EVENTS) {
+      const op = webhooks[evento]?.post;
+      const json = ((op?.requestBody as No | undefined)?.content as No | undefined)?.[
+        'application/json'
+      ] as No | undefined;
+      if (!json?.schema || json.example === undefined) {
+        problemas.push(`${evento}: sem schema ou exemplo`);
+        continue;
+      }
+      const ex = json.example as { type?: string; data?: No };
+      if (ex.type !== evento) problemas.push(`${evento}: exemplo com type ${ex.type}`);
+      const ref = (json.schema as No).$ref as string | undefined;
+      const schema = ref ? spec.components.schemas[ref.split('/').pop()!] : undefined;
+      const data = ((schema?.properties as No | undefined)?.data as No | undefined);
+      const dataRef = data?.$ref as string | undefined;
+      const props = ((dataRef ? spec.components.schemas[dataRef.split('/').pop()!] : data)?.properties ??
+        {}) as No;
+      if (!('account_id' in props)) problemas.push(`${evento}: data sem account_id`);
+      for (const k of Object.keys(ex.data ?? {})) {
+        if (!(k in props)) problemas.push(`${evento}: data.${k} fora do schema`);
+      }
+    }
+    expect(problemas).toEqual([]);
+  });
+
+  it('nenhum texto da doc usa travessao', async () => {
+    const texto = await (await app.request('/openapi.json', {}, env)).text();
+    expect(texto).not.toMatch(/[–—]/);
+  });
+});
