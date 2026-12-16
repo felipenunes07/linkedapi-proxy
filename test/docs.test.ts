@@ -94,3 +94,63 @@ describe('GET /docs', () => {
     }
   });
 });
+
+describe('exemplos da doc', () => {
+  // O integrador copia o exemplo antes de ler o schema. Resposta de sucesso
+  // sem exemplo deixa ele adivinhando; exemplo com campo que a API nao manda
+  // e promessa quebrada. Confere as duas coisas em toda operacao.
+  type No = Record<string, unknown>;
+  async function carregar() {
+    return (await (await app.request('/openapi.json', {}, env)).json()) as {
+      paths: Record<string, Record<string, No>>;
+      components: { schemas: Record<string, No> };
+    };
+  }
+
+  it('toda resposta de sucesso em JSON tem exemplo', async () => {
+    const spec = await carregar();
+    const sem: string[] = [];
+    for (const [caminho, ops] of Object.entries(spec.paths)) {
+      for (const [metodo, op] of Object.entries(ops)) {
+        const respostas = (op.responses ?? {}) as Record<string, No>;
+        for (const [codigo, r] of Object.entries(respostas)) {
+          const json = (r.content as No | undefined)?.['application/json'] as No | undefined;
+          if (codigo.startsWith('2') && json && json.example === undefined && json.examples === undefined) {
+            sem.push(`${metodo.toUpperCase()} ${caminho}`);
+          }
+        }
+      }
+    }
+    expect(sem).toEqual([]);
+  });
+
+  it('todo campo de exemplo existe no schema da resposta', async () => {
+    const spec = await carregar();
+    const resolver = (s: No): No =>
+      typeof s.$ref === 'string' ? resolver(spec.components.schemas[s.$ref.split('/').pop()!]!) : s;
+    const erros: string[] = [];
+    const conferir = (ex: unknown, schema: No, onde: string) => {
+      const s = resolver(schema);
+      if (Array.isArray(ex) && s.items) {
+        ex.forEach((x, i) => conferir(x, s.items as No, `${onde}[${i}]`));
+      } else if (ex && typeof ex === 'object' && !Array.isArray(ex) && s.properties) {
+        const props = s.properties as Record<string, No>;
+        for (const [k, v] of Object.entries(ex)) {
+          if (!(k in props)) erros.push(`${onde}.${k}`);
+          else conferir(v, props[k]!, `${onde}.${k}`);
+        }
+      }
+    };
+    for (const [caminho, ops] of Object.entries(spec.paths)) {
+      for (const [metodo, op] of Object.entries(ops)) {
+        for (const [codigo, r] of Object.entries((op.responses ?? {}) as Record<string, No>)) {
+          const json = (r.content as No | undefined)?.['application/json'] as No | undefined;
+          if (codigo.startsWith('2') && json?.example !== undefined && json.schema) {
+            conferir(json.example, json.schema as No, `${metodo.toUpperCase()} ${caminho}`);
+          }
+        }
+      }
+    }
+    expect(erros).toEqual([]);
+  });
+});
