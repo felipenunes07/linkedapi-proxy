@@ -234,7 +234,7 @@ export function projetaMe(raw: unknown) {
   };
 }
 
-const CAMPOS_PERFIL = [
+export const CAMPOS_PERFIL = [
   'provider_id',
   'public_identifier',
   'member_urn',
@@ -291,7 +291,7 @@ export function projetaPerfil(raw: unknown) {
   return projeta(raw, CAMPOS_PERFIL);
 }
 
-const CAMPOS_EMPRESA = [
+export const CAMPOS_EMPRESA = [
   'id',
   'name',
   'public_identifier',
@@ -382,7 +382,7 @@ export function projetaConvite(raw: unknown, recebido: boolean) {
 
 // ---------------------------------------------------------------- conteudo
 
-const CAMPOS_POST = [
+export const CAMPOS_POST = [
   'id',
   'social_id',
   'share_url',
@@ -413,7 +413,7 @@ export function projetaPost(raw: unknown) {
   return projeta(raw, CAMPOS_POST);
 }
 
-const CAMPOS_COMENTARIO = [
+export const CAMPOS_COMENTARIO = [
   'id',
   'post_id',
   'post_urn',
@@ -439,7 +439,7 @@ export function projetaReacao(raw: unknown) {
 
 // ---------------------------------------------------------------- busca
 
-const CAMPOS_BUSCA_PESSOA = [
+export const CAMPOS_BUSCA_PESSOA = [
   'type',
   'id',
   'public_identifier',
@@ -466,7 +466,7 @@ const CAMPOS_BUSCA_PESSOA = [
   'current_positions',
 ] as const;
 
-const CAMPOS_BUSCA_EMPRESA = [
+export const CAMPOS_BUSCA_EMPRESA = [
   'type',
   'id',
   'name',
