@@ -27,6 +27,7 @@ import {
   conciliarContasSumidas,
   limparCheckoutsAbandonados,
   pausarAcessosVencidos,
+  liberarVagasDeCancelados,
 } from './lib/limpeza';
 
 // Data plane: o proxy. Pipeline por request:
@@ -368,6 +369,13 @@ export default Object.assign(app, {
     ctx.waitUntil(
       pausarAcessosVencidos(env).catch((err: unknown) => {
         console.error(`acessos_vencidos_falhou: ${err instanceof Error ? err.message : 'erro'}`);
+      }),
+    );
+    // Cancelou ha mais de 30 dias do fim do periodo pago: a conta sai da
+    // origem e a vaga volta (F2.45).
+    ctx.waitUntil(
+      liberarVagasDeCancelados(env).catch((err: unknown) => {
+        console.error(`liberar_vagas_falhou: ${err instanceof Error ? err.message : 'erro'}`);
       }),
     );
     // Conta que sumiu na origem: o banco ainda diz "ativa" e a chave do
