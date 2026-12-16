@@ -1,6 +1,6 @@
 import type { Env } from '../types';
 import { supabaseSelect, supabaseDelete, supabaseUpdate } from './supabase';
-import { listAccounts, unipileJson } from './unipile';
+import { deleteAccount, listAccounts } from './unipile';
 import {
   cancelCardCheckout,
   cancelPixAutomaticAuthorization,
@@ -250,38 +250,43 @@ export async function pausarAcessosVencidos(env: Env): Promise<number> {
 // ---------------------------------------------------------------------------
 
 export const CARENCIA_VAGA_MS = 30 * 24 * 60 * 60 * 1000;
-// O cron divide 50 subrequests entre os jobs: aqui sao 2 buscas e ate 3 por
-// conta (dono, origem, banco).
-const LOTE_VAGAS = 2;
+// O cron divide 50 subrequests entre os jobs: aqui sao 2 buscas e, por conta
+// olhada, ate 3 (dono, origem, banco). No maximo 2 chamadas a origem e 6
+// contas olhadas por rodada: 2 + 6 + 2*2 = 12.
+const LOTE_ORIGEM = 2;
+const MAX_OLHADAS = 6;
 
-interface ContaDoTenantRow {
-  id: string;
+interface TenantRow {
   tenant_id: string;
-  unipile_account_id: string;
 }
 
 export async function liberarVagasDeCancelados(env: Env): Promise<number> {
   const limite = new Date(Date.now() - CARENCIA_VAGA_MS).toISOString();
-  // A assinatura continua `canceled` depois que a vaga sai: o lote vem das
-  // CONTAS que ainda existem, senao os ja liberados ocupariam o lote para
-  // sempre e ninguem mais seria liberado.
-  const vencidos = await supabaseSelect<CanceladoRow>(env, 'billing_subscriptions', {
+  // A assinatura continua `canceled` depois que a vaga sai. Os mais recentes
+  // vem primeiro: os antigos, ja liberados, ficam no fim da lista.
+  const vencidos = await supabaseSelect<TenantRow>(env, 'billing_subscriptions', {
     status: 'eq.canceled',
     access_until: `lt.${limite}`,
     select: 'tenant_id',
+    order: 'access_until.desc',
     limit: '200',
   });
   if (vencidos.length === 0) return 0;
-  const contas = await supabaseSelect<ContaDoTenantRow>(env, 'connected_accounts', {
+  const contas = await supabaseSelect<ContaRow>(env, 'connected_accounts', {
     tenant_id: `in.(${vencidos.map((v) => v.tenant_id).join(',')})`,
     select: 'id,tenant_id,unipile_account_id',
-    limit: String(LOTE_VAGAS),
+    limit: '50',
   });
+  // Ordem sorteada: uma conta que a origem recusa sempre (ou compartilhada)
+  // nao pode ficar na frente de todas as outras toda hora.
+  embaralhar(contas);
 
   let liberadas = 0;
-  for (const { id, tenant_id, unipile_account_id } of contas) {
+  let chamadas = 0;
+  for (const { id, tenant_id, unipile_account_id } of contas.slice(0, MAX_OLHADAS)) {
+    if (chamadas >= LOTE_ORIGEM) break;
     try {
-      const donos = await supabaseSelect<CanceladoRow>(env, 'connected_accounts', {
+      const donos = await supabaseSelect<TenantRow>(env, 'connected_accounts', {
         unipile_account_id: `eq.${unipile_account_id}`,
         select: 'tenant_id',
       });
@@ -289,11 +294,8 @@ export async function liberarVagasDeCancelados(env: Env): Promise<number> {
         console.error(`vaga_conta_compartilhada: ${tenant_id}`);
         continue;
       }
-      const res = await unipileJson(
-        env,
-        'DELETE',
-        `/accounts/${encodeURIComponent(unipile_account_id)}`,
-      );
+      chamadas += 1;
+      const res = await deleteAccount(env, unipile_account_id);
       if (!res.ok && res.status !== 404) {
         console.error(`vaga_origem_erro:${res.status} ${tenant_id}`);
         continue;
@@ -311,6 +313,13 @@ export async function liberarVagasDeCancelados(env: Env): Promise<number> {
   return liberadas;
 }
 
+function embaralhar<T>(lista: T[]): void {
+  for (let i = lista.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [lista[i], lista[j]] = [lista[j]!, lista[i]!];
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Contas que sumiram na origem (F2.40). Quando uma conta deixa de existir la,
 // nao chega webhook nenhum: o nosso banco continua dizendo "ativa", o painel
@@ -326,7 +335,7 @@ export async function liberarVagasDeCancelados(env: Env): Promise<number> {
 // bem pior do que demorar uma hora a mais para perceber.
 // ---------------------------------------------------------------------------
 
-interface ContaAtivaRow {
+interface ContaRow {
   id: string;
   tenant_id: string;
   unipile_account_id: string;
@@ -367,7 +376,7 @@ export async function conciliarContasSumidas(env: Env): Promise<number> {
     itens.map((i) => i.id).filter((id): id is string => typeof id === 'string'),
   );
 
-  const nossas = await supabaseSelect<ContaAtivaRow>(env, 'connected_accounts', {
+  const nossas = await supabaseSelect<ContaRow>(env, 'connected_accounts', {
     status: 'eq.active',
     select: 'id,tenant_id,unipile_account_id',
     limit: '200',

@@ -112,6 +112,15 @@ export function getAccount(env: Env, accountId: string): Promise<Response> {
   });
 }
 
+// Tirar uma conta da conta-mestra (libera a vaga paga na origem).
+//   DELETE /api/v1/accounts/{account_id}
+// So a limpeza de vagas de quem cancelou usa (F2.45).
+export function deleteAccount(env: Env, accountId: string): Promise<Response> {
+  return unipileFetch(env, `/accounts/${encodeURIComponent(accountId)}`, {
+    method: 'DELETE',
+  });
+}
+
 // Listar chats de uma conta.
 //   GET /api/v1/chats?account_id=...&limit=...&cursor=...
 // Filtramos SEMPRE pelo account_id do tenant (server-side): a conta-mestra tem
