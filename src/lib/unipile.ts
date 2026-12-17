@@ -4,6 +4,12 @@ import type { Env } from '../types';
 // Centraliza a base URL e a injecao do master token, para que NENHUMA rota fale
 // com a Unipile sem passar por aqui. Assim o segredo fica num lugar so.
 
+// Prazo da origem (auditoria 2026-12-17). Sem ele, uma origem travada
+// deixava a chamada do cliente pendurada sem resposta. Folgado para caber
+// envio e download de anexo; quem passa disso recebe 502 com reason
+// `timeout`, e nada de cota e gasto (o uso so e registrado em resposta ok).
+export const UPSTREAM_TIMEOUT_MS = 30_000;
+
 export async function unipileFetch(
   env: Env,
   path: string,
@@ -17,15 +23,24 @@ export async function unipileFetch(
   headers.set('X-API-KEY', env.UNIPILE_MASTER_TOKEN);
   headers.set('accept', 'application/json');
 
+  const prazo = new AbortController();
+  let estourou = false;
+  const timer = setTimeout(() => {
+    estourou = true;
+    prazo.abort();
+  }, UPSTREAM_TIMEOUT_MS);
   try {
     // redirect manual: a origem nao redireciona (medido em 2026-09-22), e
     // seguir um 3xx levaria o master token no header para outro host. Um
     // 3xx chega como resposta nao-ok e vira upstream_error.
-    return await fetch(url, { ...init, headers, redirect: 'manual' });
+    return await fetch(url, { ...init, headers, redirect: 'manual', signal: prazo.signal });
   } catch {
     // Erro do runtime carregaria a URL completa (com o DSN) na message, que
-    // acabaria no log do onError. Regra #2: DSN nunca em log.
-    throw new Error('upstream_unreachable');
+    // acabaria no log do onError. Regra #2: DSN nunca em log. O onError
+    // traduz os dois codigos para 502 upstream_error.
+    throw new Error(estourou ? 'upstream_timeout' : 'upstream_unreachable');
+  } finally {
+    clearTimeout(timer);
   }
 }
 
