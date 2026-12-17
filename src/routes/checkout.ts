@@ -664,7 +664,7 @@ function respostaCakto(
   c.header('Cache-Control', 'no-store');
   return c.json({
     ok: true,
-    data: { value: preco, method: 'cakto', checkout_url: linkDeCheckout(offer, ref), portal },
+    data: { value: preco, method: 'cakto', checkout_url: linkDeCheckout(c.env, offer, ref), portal },
   });
 }
 

@@ -41,6 +41,7 @@ PUBLIC_BASE_URL="https://cole-aqui-a-url-publica-do-worker"
 # baixo e reembolso). Credencial em app.cakto.com.br, Integracoes > API.
 # CAKTO_CLIENT_ID=""
 # CAKTO_CLIENT_SECRET=""
+# CAKTO_MONTHLY_CHECKOUT_SLUG="" # caminho do checkout mensal quando diferente do ID da oferta
 # CAKTO_ANNUAL_OFFER_ID=""
 # ANNUAL_PLAN_PRICE_BRL=""  # total anual em reais, igual ao checkout Cakto
 # CAKTO_OFFER_ID=""        # id da oferta mensal (o checkout e pay.cakto.com.br/<id>)

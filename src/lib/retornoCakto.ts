@@ -21,7 +21,7 @@ export async function iniciarRetorno(env: Env, tenantId: string, oferta: Oferta)
     return_ref: randomHex32(), return_offer_id: oferta.id, return_price_brl: oferta.preco,
   });
   const linha = criada ?? (await supabaseSelect<Intencao>(env, 'billing_subscriptions', { ...filtro, select: 'return_ref,return_offer_id,return_price_brl' }))[0];
-  return linha?.return_ref && linha.return_offer_id ? linkDeCheckout(linha.return_offer_id, linha.return_ref) : null;
+  return linha?.return_ref && linha.return_offer_id ? linkDeCheckout(env, linha.return_offer_id, linha.return_ref) : null;
 }
 
 export async function confirmarRetorno(env: Env, ref: string, assinatura: string, oferta: string, pedidoId: string): Promise<boolean> {

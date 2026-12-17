@@ -750,18 +750,18 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     baseEnv({ PAYMENT_PROVIDER: 'cakto', PLAN_PRICE_BRL: '67', ...o });
 
   it('devolve o link da oferta com um callback opaco e grava o vinculo pendente da Cakto', async () => {
-    const res = await postCheckout(envCakto());
+    const res = await postCheckout(envCakto({ CAKTO_MONTHLY_CHECKOUT_SLUG: 'a8BcHrY_1488318' }));
     expect(res.status).toBe(200);
     const corpo = (await res.json()) as { data: { checkout_url: string; method: string; value: number } };
     const url = new URL(corpo.data.checkout_url);
-    expect(url.origin + url.pathname).toBe('https://pay.cakto.com.br/a8BcHrY');
+    expect(url.origin + url.pathname).toBe('https://pay.cakto.com.br/a8BcHrY_1488318');
     const ref = url.searchParams.get('callback')!;
     // Opaco e sem dado pessoal (doc: so letras, digitos e ._~-, ate 255).
     expect(ref).toMatch(/^[0-9a-f]{64}$/);
     expect(corpo.data.method).toBe('cakto');
     expect(corpo.data.value).toBe(67);
     expect(db.billing).toEqual([
-      expect.objectContaining({ provider: 'cakto', status: 'pending', cakto_ref: ref }),
+      expect.objectContaining({ provider: 'cakto', status: 'pending', cakto_ref: ref, cakto_offer_id: 'a8BcHrY' }),
     ]);
   });
 

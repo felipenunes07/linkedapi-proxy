@@ -47,6 +47,7 @@ export interface Env {
   CAKTO_CLIENT_ID?: string;
   CAKTO_CLIENT_SECRET?: string;
   CAKTO_OFFER_ID?: string;
+  CAKTO_MONTHLY_CHECKOUT_SLUG?: string;
   CAKTO_ANNUAL_OFFER_ID?: string;
   ANNUAL_PLAN_PRICE_BRL?: string;
   CAKTO_WEBHOOK_SECRET?: string;
