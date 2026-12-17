@@ -30,7 +30,7 @@ interface ApiKeyRow {
 }
 
 interface TenantRow {
-  billing_subscriptions?: {status: string; grace_until: string | null} | null;
+  billing_grace_until?: string | null;
   id: string;
   daily_message_limit?: number | null;
   daily_invitation_limit?: number | null;
@@ -139,7 +139,7 @@ async function tenantAtivo(env: Env, tenantId: string): Promise<TenantRow | null
   const tenants = await supabaseSelect<TenantRow>(env, 'tenants', {
     id: `eq.${tenantId}`,
     status: 'eq.active',
-    select: 'id,daily_message_limit,daily_invitation_limit,billing_subscriptions(status,grace_until)',
+    select: 'id,daily_message_limit,daily_invitation_limit,billing_grace_until',
     limit: '1',
   });
   return tenants[0] ?? null;
@@ -158,8 +158,7 @@ export async function resolverContaDoTenant(
 ): Promise<TenantResolution> {
   const linha =
     tenantRow && tenantRow.id === tenantId ? tenantRow : await tenantAtivo(env, tenantId);
-  const billing = linha?.billing_subscriptions;
-  if (billing?.status === 'overdue' && billing.grace_until && Date.parse(billing.grace_until) <= Date.now()) {
+  if (linha?.billing_grace_until && Date.parse(linha.billing_grace_until) <= Date.now()) {
     return { error: 'account_paused', status: 402 };
   }
   if (!linha) {

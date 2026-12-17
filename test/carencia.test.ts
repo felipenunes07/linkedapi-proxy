@@ -21,7 +21,8 @@ it('repete a entrega falha, envia uma vez por dia e para no vencimento', async (
       entregue = JSON.parse(String(init.body)).reminder_day;
       return Response.json([]);
     }
-    return Response.json([{tenant_id: 't', grace_until: fim, reminder_day: entregue, tenants: {contact_email:'teste@example.com'}}]);
+    if (url.pathname.endsWith('/tenants')) return Response.json([{contact_email: 'teste@example.com'}]);
+    return Response.json([{tenant_id: 't', grace_until: fim, reminder_day: entregue}]);
   });
   const env = { SUPABASE_URL: 'https://db.example.com', RESEND_API_KEY: 'teste', EMAIL_FROM: 'teste@example.com' } as Env;
   for (let dia = 1; dia <= 6; dia++) {
