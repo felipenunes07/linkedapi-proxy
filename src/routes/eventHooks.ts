@@ -766,6 +766,8 @@ function idDaAssinatura(pedido: Record<string, unknown>): string | null {
 }
 
 interface CaktoRow {
+  cakto_offer_id?: string;
+  billing_period?: string;
   tenant_id: string;
   cakto_subscription_id: string | null;
   status: string | null;
@@ -792,7 +794,7 @@ async function processarPedidoCakto(
       await supabaseSelect<CaktoRow>(c.env, 'billing_subscriptions', {
         ...filtro,
         provider: 'eq.cakto',
-        select: 'tenant_id,cakto_subscription_id,status,access_until',
+        select: 'tenant_id,cakto_subscription_id,status,access_until,cakto_offer_id,billing_period',
         limit: '1',
       })
     )[0];
@@ -809,6 +811,12 @@ async function processarPedidoCakto(
   }
   if (assinatura && sub.cakto_subscription_id && sub.cakto_subscription_id !== assinatura) {
     console.error(`cakto_subscription_conflict: ${sub.tenant_id}`);
+    return false;
+  }
+
+  const oferta = pickString(asRecord(pedido.offer), 'id');
+  if (sub.cakto_offer_id && oferta !== sub.cakto_offer_id &&
+      (oferta || !assinatura || assinatura !== sub.cakto_subscription_id)) {
     return false;
   }
 

@@ -53,6 +53,7 @@ export type EfeitoDeAcesso =
 
 // O vinculo como esta no banco quando o evento chega.
 export interface VinculoAtual {
+  billing_period?: string;
   tenant_id: string;
   status?: string | null;
   access_until?: string | null;
@@ -127,7 +128,14 @@ export async function aplicarEfeitoDeAcesso(
 
   // Ate quando a conta serve. Nunca volta no tempo: confirmacao velha
   // reentregue nao encurta o periodo (B11).
-  const novoAte = (Date.parse(efeito.vencimento ?? '') || Date.now()) + CICLO_COM_FOLGA_MS;
+  const inicio = new Date(Date.parse(efeito.vencimento ?? '') || Date.now());
+  let novoAte = inicio.getTime() + CICLO_COM_FOLGA_MS;
+  if (vinculo.billing_period === 'annual') {
+    const mes = inicio.getUTCMonth();
+    inicio.setUTCFullYear(inicio.getUTCFullYear() + 1);
+    if (inicio.getUTCMonth() !== mes) inicio.setUTCDate(0);
+    novoAte = inicio.getTime();
+  }
   const atualAte = Date.parse(vinculo.access_until ?? '') || 0;
   await supabaseUpdate(
     env,

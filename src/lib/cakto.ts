@@ -28,8 +28,8 @@ export function caktoVendaConfigurada(env: Env): boolean {
 // oferta e o unico parametro documentado e `callback` (letras, digitos e ._~-,
 // ate 255), que volta em todo webhook de pedido como data.callback. E a nossa
 // ancora: um valor opaco, nunca dado pessoal.
-export function linkDeCheckout(env: Env, ref: string): string {
-  const url = new URL(`${CHECKOUT_HOST}/${encodeURIComponent(env.CAKTO_OFFER_ID ?? '')}`);
+export function linkDeCheckout(offerId: string, ref: string): string {
+  const url = new URL(`${CHECKOUT_HOST}/${encodeURIComponent(offerId)}`);
   url.searchParams.set('callback', ref);
   return url.toString();
 }

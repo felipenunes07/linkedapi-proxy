@@ -136,6 +136,7 @@ const landingCors: MiddlewareHandler<{ Bindings: Env; Variables: Variables }> = 
 };
 
 app.use('/checkout', landingCors);
+app.use('/checkout/config', landingCors);
 app.route('/checkout', checkout);
 
 // Painel do cliente (F2.20): conectar LinkedIn e gerar chave sem operador.

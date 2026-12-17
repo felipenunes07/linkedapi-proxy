@@ -748,6 +748,44 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     ]);
   });
 
+  it('abre a oferta anual, aceita o webhook da oferta comprada e concede um ano', async () => {
+    const env = envCakto({ CAKTO_ANNUAL_OFFER_ID: 'anual', ANNUAL_PLAN_PRICE_BRL: '600' });
+    const res = await postCheckout(env, { ...PEDIDO, period: 'annual' });
+    const { data } = await res.json() as { data: { checkout_url: string; value: number } };
+    const url = new URL(data.checkout_url);
+    expect(url.pathname).toBe('/anual');
+    expect(data.value).toBe(600);
+    const pedido = { callback: url.searchParams.get('callback'), paidAt: '2027-01-15T00:00:00Z' };
+    await postCakto(eventoCakto('purchase_approved', { ...pedido, offer: { id: 'mensal' } }));
+    expect(db.billing[0]?.status).toBe('pending');
+    await postCakto(eventoCakto('purchase_approved', { ...pedido, id: 'ord_anual', offer: { id: 'anual' } }));
+    expect(db.billing[0]?.access_until).toBe('2028-01-15T00:00:00.000Z');
+  });
+
+  it('anuncia o preco total e reabre somente a oferta pendente original', async () => {
+    const env = envCakto({ CAKTO_ANNUAL_OFFER_ID: 'anual', ANNUAL_PLAN_PRICE_BRL: '600' });
+    const config = await app.request('/checkout/config', { headers: { Origin: 'https://app.playbooklab.com.br' } }, env);
+    expect(config.headers.get('Access-Control-Allow-Origin')).toBe('https://app.playbooklab.com.br');
+    expect(await config.json()).toEqual({ data: { provider: 'cakto', annual: true, annual_price: 600 } });
+    const pedido = { ...PEDIDO, period: 'annual' };
+    const first = await (await postCheckout(env, pedido)).json() as { data: { checkout_url: string } };
+    expect((await postCheckout(env, PEDIDO)).status).toBe(409);
+    const retry = await (await postCheckout(env, pedido)).json() as { data: { checkout_url: string; portal: unknown } };
+    expect(retry.data.checkout_url).toBe(first.data.checkout_url);
+    expect(retry.data.portal).toBeNull();
+    expect(db.billing).toHaveLength(1);
+  });
+
+  it('recusa oferta incompleta, periodo desconhecido e assento adicional antes de criar uma venda', async () => {
+    const env = envCakto({ CAKTO_ANNUAL_OFFER_ID: 'anual' });
+    const config = await app.request('/checkout/config', {}, env);
+    expect(await config.json()).toEqual({ data: { provider: 'cakto', annual: false, annual_price: null } });
+    expect((await postCheckout(env, { ...PEDIDO, period: 'annual' })).status).toBe(409);
+    expect((await postCheckout(env, { ...PEDIDO, period: 'weekly' })).status).toBe(400);
+    expect((await postCheckout(env, { ...PEDIDO, seat_token: 'seat' })).status).toBe(400);
+    expect(db.billing).toHaveLength(0);
+  });
+
   it('o mesmo comprador tentando de novo recebe o MESMO link, sem tenant novo', async () => {
     const env = envCakto();
     const a = (await (await postCheckout(env)).json()) as { data: { checkout_url: string } };

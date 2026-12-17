@@ -735,6 +735,8 @@ portal.post('/switch', async (c) => {
 // ---------------------------------------------------------------------------
 
 interface AssinaturaRow {
+  billing_period?: string;
+  plan_price_brl?: number;
   status: string;
   payment_method: string | null;
   provider: string | null;
@@ -755,7 +757,7 @@ function assinaturaDoTenant(env: Env, tenantId: string): Promise<AssinaturaRow[]
   return supabaseSelect<AssinaturaRow>(env, 'billing_subscriptions', {
     tenant_id: `eq.${tenantId}`,
     select:
-      'status,payment_method,provider,asaas_subscription_id,asaas_authorization_id,cakto_subscription_id,access_until,created_at',
+      'status,payment_method,provider,asaas_subscription_id,asaas_authorization_id,cakto_subscription_id,access_until,created_at,billing_period,plan_price_brl',
     limit: '1',
   });
 }
@@ -784,11 +786,12 @@ portal.get('/subscription', async (c) => {
     proxima = await provedorDoVinculo(linha).proximaCobranca(c.env, linha);
   }
 
-  const preco = Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL);
+  const preco = Number(linha.plan_price_brl ?? c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL);
   return c.json({
     ok: true,
     data: {
       status: linha.status,
+      period: linha.billing_period ?? 'monthly',
       price: Number.isFinite(preco) ? preco : null,
       method: linha.payment_method ? (METODO_LEGIVEL[linha.payment_method] ?? null) : null,
       next_charge: proxima,

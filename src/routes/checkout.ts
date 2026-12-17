@@ -91,6 +91,7 @@ interface Pedido {
   assento: { tenantId: string; groupId: string } | null;
   seatToken: string | null;
   preco: number;
+  period: 'monthly' | 'annual';
   kv: KVNamespace;
   lockKey: string;
   liberarLock: () => Promise<void>;
@@ -157,6 +158,20 @@ async function criarSessaoDoComprador(
 
 export const checkout = new Hono<{ Bindings: Env; Variables: Variables }>();
 
+function anualDisponivel(env: Env): boolean {
+  const price = Number(env.ANNUAL_PLAN_PRICE_BRL);
+  return Boolean(env.CAKTO_ANNUAL_OFFER_ID && env.CAKTO_ANNUAL_OFFER_ID !== env.CAKTO_OFFER_ID &&
+    Number.isFinite(price) && price > 0);
+}
+
+checkout.get('/config', (c) => {
+  const provider = provedorDeVenda(c.env);
+  if (!provider || !PROVEDORES[provider].vendaConfigurada(c.env)) return c.json({ error: 'not_found' }, 404);
+  const annual = provider === 'cakto' && anualDisponivel(c.env);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ data: { provider, annual, annual_price: annual ? Number(c.env.ANNUAL_PLAN_PRICE_BRL) : null } });
+});
+
 checkout.post('/', async (c) => {
   // Quem vende e configuracao (PAYMENT_PROVIDER, padrao Asaas). Gateway sem
   // credencial completa, ou nome desconhecido: a rota nem existe.
@@ -191,10 +206,16 @@ checkout.post('/', async (c) => {
     return c.json({ error: 'invalid_json' }, 400);
   }
 
-  const { name, email, cpf_cnpj, payment_method, seat_token } = (body ?? {}) as Record<
+  const { name, email, cpf_cnpj, payment_method, seat_token, period = 'monthly' } = (body ?? {}) as Record<
     string,
     unknown
   >;
+
+  if (period !== 'monthly' && period !== 'annual') return c.json({ error: 'invalid_period' }, 400);
+  if (period === 'annual' && (provedor !== 'cakto' || !anualDisponivel(c.env))) {
+    return c.json({ error: 'annual_unavailable' }, 409);
+  }
+  if (provedor === 'cakto' && seat_token !== undefined) return c.json({ error: 'extra_seat_unavailable' }, 400);
 
   // F2.25: Pix Automatico (padrao) ou cartao recorrente no checkout HOSPEDADO
   // do Asaas. Qualquer outro valor e recusado antes de tocar em qualquer coisa.
@@ -284,7 +305,7 @@ checkout.post('/', async (c) => {
     // Cakto: o link nao morre (nao ha sessao para encerrar), entao a nova
     // tentativa recebe o MESMO link, sem tenant nem vinculo novos.
     if (lockAtual.startsWith(LOCK_CAKTO)) {
-      return reabrirCakto(c, lockAtual.slice(LOCK_CAKTO.length));
+      return reabrirCakto(c, lockAtual.slice(LOCK_CAKTO.length), period);
     }
     const anterior = lerLock(lockAtual);
     if (!anterior) {
@@ -310,7 +331,7 @@ checkout.post('/', async (c) => {
   await kv.put(lockKey, '1', { expirationTtl: LOCK_TTL_SECONDS });
   const liberarLock = () => kv.delete(lockKey).catch(() => {});
 
-  const price = Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL);
+  const price = Number(period === 'annual' ? c.env.ANNUAL_PLAN_PRICE_BRL : c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL);
   if (!Number.isFinite(price) || price <= 0) {
     await liberarLock();
     return c.json({ error: 'internal_error' }, 500);
@@ -343,6 +364,7 @@ checkout.post('/', async (c) => {
     assento,
     seatToken: typeof seat_token === 'string' ? seat_token : null,
     preco: price,
+    period,
     kv,
     lockKey,
     liberarLock,
@@ -603,11 +625,15 @@ async function venderCakto(c: Ctx, pedido: Pedido): Promise<Response> {
   if (tenantId instanceof Response) return tenantId;
 
   const ref = randomHex32();
+  const offer = (pedido.period === 'annual' ? c.env.CAKTO_ANNUAL_OFFER_ID : c.env.CAKTO_OFFER_ID)!;
   try {
     await supabaseInsert(c.env, 'billing_subscriptions', {
       tenant_id: tenantId,
       provider: 'cakto',
       cakto_ref: ref,
+      billing_period: pedido.period,
+      cakto_offer_id: offer,
+      plan_price_brl: pedido.preco,
       // Preenchido pelo webhook: o comprador escolhe o metodo na Cakto.
       payment_method: null,
       status: 'pending',
@@ -625,19 +651,20 @@ async function venderCakto(c: Ctx, pedido: Pedido): Promise<Response> {
     expirationTtl: ANCORA_LOCK_TTL_SECONDS,
   });
   const portal = await criarSessaoDoComprador(c.env, tenantId);
-  return respostaCakto(c, pedido.preco, ref, portal);
+  return respostaCakto(c, pedido.preco, offer, ref, portal);
 }
 
 function respostaCakto(
   c: Ctx,
   preco: number,
+  offer: string,
   ref: string,
   portal: { token: string; expires_at: string } | null,
 ): Response {
   c.header('Cache-Control', 'no-store');
   return c.json({
     ok: true,
-    data: { value: preco, method: 'cakto', checkout_url: linkDeCheckout(c.env, ref), portal },
+    data: { value: preco, method: 'cakto', checkout_url: linkDeCheckout(offer, ref), portal },
   });
 }
 
@@ -645,18 +672,22 @@ function respostaCakto(
 // mesmo link. SEM sessao do painel: quem so sabe e-mail e documento de alguem
 // nao pode ganhar sessao do tenant que essa pessoa ainda vai pagar. Quem pagar
 // recebe o acesso no e-mail de boas-vindas.
-async function reabrirCakto(c: Ctx, ref: string): Promise<Response> {
-  const linhas = await supabaseSelect<{ tenant_id: string }>(c.env, 'billing_subscriptions', {
+async function reabrirCakto(c: Ctx, ref: string, period: Pedido['period']): Promise<Response> {
+  const linhas = await supabaseSelect<{ billing_period?: string; cakto_offer_id?: string; plan_price_brl?: number }>(c.env, 'billing_subscriptions', {
     provider: 'eq.cakto',
     cakto_ref: `eq.${ref}`,
     status: 'eq.pending',
-    select: 'tenant_id',
+    select: 'billing_period,cakto_offer_id,plan_price_brl',
     limit: '1',
   });
   if (!linhas[0]) {
     return c.json({ error: 'checkout_in_progress' }, 409);
   }
-  return respostaCakto(c, Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL), ref, null);
+  const sub = linhas[0];
+  if ((sub.billing_period ?? 'monthly') !== period) return c.json({ error: 'checkout_in_progress' }, 409);
+  const offer = sub.cakto_offer_id ?? c.env.CAKTO_OFFER_ID;
+  if (!offer) return c.json({ error: 'checkout_in_progress' }, 409);
+  return respostaCakto(c, sub.plan_price_brl ?? Number(c.env.PLAN_PRICE_BRL ?? DEFAULT_PRICE_BRL), offer, ref, null);
 }
 
 const VENDAS: Record<NomeProvedor, (c: Ctx, pedido: Pedido) => Promise<Response>> = {
