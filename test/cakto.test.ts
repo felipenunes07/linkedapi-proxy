@@ -297,8 +297,8 @@ describe('POST /hooks/cakto: resolucao do tenant', () => {
     expect(linha.status).toBe('active');
     expect(linha.cakto_order_id).toBe('b3df956e-1998-4322-b091-ac0c54f7b4ba');
     expect(linha.payment_method).toBe('card');
-    // paidAt 2025-11-06 + ciclo com folga (33 dias).
-    expect(linha.access_until).toBe('2025-12-09T19:01:55.741Z');
+    // paidAt 2025-11-06 + um mes.
+    expect(linha.access_until).toBe('2025-12-06T19:01:55.741Z');
     await vi.waitFor(() => expect(enviarBoasVindas).toHaveBeenCalledWith(expect.anything(), 't1'));
   });
 
@@ -406,6 +406,7 @@ interface Caso {
   asaas: unknown;
   cakto: unknown;
   depois: Estado;
+  depoisCakto?: Partial<Estado>;
 }
 
 const VENCIMENTO = '2026-12-10';
@@ -414,6 +415,7 @@ const ACESSO_PAGO = '2027-01-12T00:00:00.000Z';
 const CASOS: Caso[] = [
   {
     nome: 'pago libera (1a cobranca)',
+    depoisCakto: { acessoAte: '2027-01-10T00:00:00.000Z' },
     antes: { assinatura: 'pending', conta: 'paused' },
     asaas: { event: 'PAYMENT_CONFIRMED', payment: { subscription: 'sub_1', dueDate: VENCIMENTO } },
     cakto: eventoCakto('purchase_approved', { callback: 'ref_1', due_date: VENCIMENTO }),
@@ -421,6 +423,7 @@ const CASOS: Caso[] = [
   },
   {
     nome: 'renovacao paga mantem liberado',
+    depoisCakto: { acessoAte: '2027-01-10T00:00:00.000Z' },
     antes: { assinatura: 'active', conta: 'active' },
     asaas: { event: 'PAYMENT_RECEIVED', payment: { subscription: 'sub_1', dueDate: VENCIMENTO, billingType: 'PIX' } },
     cakto: eventoCakto('subscription_renewed', {
@@ -431,6 +434,7 @@ const CASOS: Caso[] = [
   },
   {
     nome: 'atrasado pausa a conta (nunca apaga)',
+    depoisCakto: { conta: 'active' },
     antes: { assinatura: 'active', conta: 'active' },
     asaas: { event: 'PAYMENT_OVERDUE', payment: { subscription: 'sub_1' } },
     cakto: eventoCakto('subscription_late', { subscription: { id: 'csub_1' } }),
@@ -438,6 +442,7 @@ const CASOS: Caso[] = [
   },
   {
     nome: 'atraso pago despausa',
+    depoisCakto: { acessoAte: '2027-01-10T00:00:00.000Z' },
     antes: { assinatura: 'overdue', conta: 'paused' },
     asaas: { event: 'PAYMENT_CONFIRMED', payment: { subscription: 'sub_1', dueDate: VENCIMENTO } },
     cakto: eventoCakto('subscription_late_recovered', {
@@ -569,7 +574,7 @@ describe.each(CASOS)('paridade Asaas x Cakto: $nome', (caso) => {
     prepara('cakto', caso.antes);
     const ts = caso.agora ? Math.floor(Date.parse(caso.agora) / 1000) : undefined;
     expect((await comRelogio(caso.agora, () => postCakto(caso.cakto, { ts }))).status).toBe(200);
-    expect(estado()).toEqual(caso.nome.startsWith('atrasado pausa') ? { ...caso.depois, conta: 'active' } : caso.depois);
+    expect(estado()).toEqual({ ...caso.depois, ...caso.depoisCakto });
   });
 });
 
@@ -777,6 +782,17 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     expect(db.billing[0]?.status).toBe('pending');
     await postCakto(eventoCakto('purchase_approved', { ...pedido, id: 'ord_anual', offer: { id: 'anual' } }));
     expect(db.billing[0]?.access_until).toBe('2028-01-15T00:00:00.000Z');
+  });
+
+  it.each([
+    ['monthly', '2027-01-31T21:42:55Z', '2027-02-28T21:42:55.000Z'],
+    ['monthly', '2028-01-31T21:42:55Z', '2028-02-29T21:42:55.000Z'],
+    ['annual', '2028-02-29T21:42:55Z', '2029-02-28T21:42:55.000Z'],
+  ])('limita o periodo %s iniciado em %s ao ultimo dia do mes', async (period, paidAt, fim) => {
+    prepara('cakto', { assinatura: 'active', conta: 'active' });
+    Object.assign(db.billing[0]!, { billing_period: period });
+    await postCakto(eventoCakto('subscription_renewed', { subscription: { id: 'csub_1' }, paidAt }));
+    expect(db.billing[0]?.access_until).toBe(fim);
   });
 
   it('anuncia o preco total e reabre somente a oferta pendente original', async () => {

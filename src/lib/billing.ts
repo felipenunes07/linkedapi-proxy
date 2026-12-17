@@ -149,10 +149,11 @@ export async function aplicarEfeitoDeAcesso(
   const instantePago = Date.parse(efeito.pagoEm ?? '');
   if (instantePago < Date.parse(vinculo.grace_until ?? '') - 5 * DIA_MS) return false;
   let novoAte = inicio.getTime() + CICLO_COM_FOLGA_MS;
-  if (vinculo.billing_period === 'annual') {
-    const mes = inicio.getUTCMonth();
-    inicio.setUTCFullYear(inicio.getUTCFullYear() + 1);
-    if (inicio.getUTCMonth() !== mes) inicio.setUTCDate(0);
+  if (vinculo.billing_period) {
+    const meses = vinculo.billing_period === 'annual' ? 12 : 1;
+    const diaPago = inicio.getUTCDate();
+    inicio.setUTCMonth(inicio.getUTCMonth() + meses + 1, 0);
+    inicio.setUTCDate(Math.min(diaPago, inicio.getUTCDate()));
     novoAte = inicio.getTime();
   }
   const atualAte = Date.parse(vinculo.access_until ?? '') || 0;

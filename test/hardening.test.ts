@@ -8,6 +8,8 @@ import type { Env } from '../src/types';
 const KEY = 'lk_live_key_valida';
 const KEY_SEM_CONTA = 'lk_live_key_tenant_sem_conta';
 const KEY_PAUSADA = 'lk_live_key_tenant_pausado';
+const KEY_CANCELADA = 'lk_live_key_tenant_cancelado';
+const FIM_PERIODO = '2027-01-01T00:00:00.000Z';
 const KEY_CAIDA = 'lk_live_key_tenant_sessao_caida';
 const ACCT = 'acct-interno-que-nao-vaza';
 
@@ -21,6 +23,7 @@ vi.mock('../src/lib/supabase', () => ({
         [await hashApiKey(KEY_SEM_CONTA)]: 't3',
         [await hashApiKey(KEY_PAUSADA)]: 't4',
         [await hashApiKey(KEY_CAIDA)]: 't5',
+        [await hashApiKey(KEY_CANCELADA)]: 't6',
       };
       if (table === 'api_keys') {
         const tenant = porChave[String(filters.key_hash).replace(/^eq\./, '')];
@@ -28,10 +31,11 @@ vi.mock('../src/lib/supabase', () => ({
       }
       if (table === 'tenants') {
         const id = String(filters.id).replace(/^eq\./, '');
+        if (id === 't6') return [{ id, billing_grace_until: FIM_PERIODO }];
         return ['t1', 't3', 't4', 't5'].includes(id) ? [{ id }] : [];
       }
       if (table === 'connected_accounts') {
-        if (filters.tenant_id === 'eq.t1') return [{ unipile_account_id: ACCT }];
+        if (['eq.t1', 'eq.t6'].includes(filters.tenant_id!)) return [{ unipile_account_id: ACCT }];
         // t4/t5: ha conta, mas nao ativa (a busca por active nao acha nada).
         if (filters.status === 'eq.active') return [];
         if (filters.tenant_id === 'eq.t4') return [{ status: 'paused' }];
@@ -410,6 +414,24 @@ describe('resolucao de tenant (F2.22: motivo claro quando a conta nao esta ativa
     // Sem vazar nada da origem nem ids internos.
     expect(text).not.toContain('acct');
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('corta no instante do vencimento mesmo com a conta conectada ativa', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const enviar = () => postJson(baseEnv(), '/v1/messages',
+        JSON.stringify({ chat_id: 'c1', text: 'oi' }), KEY_CANCELADA);
+      vi.setSystemTime(Date.parse(FIM_PERIODO) - 1);
+      vi.mocked(sendMessage).mockResolvedValueOnce(jsonResponse({ message_id: 'm1' }));
+      expect((await enviar()).status).toBe(200);
+      vi.setSystemTime(Date.parse(FIM_PERIODO));
+      const bloqueada = await enviar();
+      expect(bloqueada.status).toBe(402);
+      expect(await bloqueada.json()).toEqual({ error: 'account_paused' });
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('chave inexistente continua 401 invalid_api_key (nada muda para quem nao tem chave)', async () => {

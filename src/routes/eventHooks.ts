@@ -852,7 +852,8 @@ async function processarPedidoCakto(
   }
 
   if (!efeito) return true;
-  if (!(await aplicarEfeitoDeAcesso(c.env, sub, efeito))) return true;
+  const vinculo = { ...sub, billing_period: sub.billing_period ?? 'monthly' };
+  if (!(await aplicarEfeitoDeAcesso(c.env, vinculo, efeito))) return true;
 
   if (efeito.tipo === 'pago') {
     const metodo = metodoDoPedido(pickString(pedido, 'paymentMethod'));
