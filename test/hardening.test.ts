@@ -181,10 +181,8 @@ describe('sanitizacao das respostas de sucesso (white-label)', () => {
         cursor: expect.any(String),
       },
     });
-    // O que importa no cursor e o conteudo: paginacao preservada, conta fora.
-    const cursorDevolvido = JSON.parse(atob(JSON.parse(text).data.cursor));
-    expect(cursorDevolvido).toEqual({ limit: 2, cursor: { last_id: 'x' } });
-    expect(cursorDevolvido).not.toHaveProperty('account_id');
+    // O cursor sai lacrado: nem a conta nem o formato da origem aparecem.
+    expect(() => JSON.parse(atob(JSON.parse(text).data.cursor))).toThrow();
     expect(text).not.toContain(ACCT);
     expect(text).not.toContain('interno-mb');
   });

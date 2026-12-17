@@ -67,11 +67,15 @@ async function readJson<T>(res: Response, code: string): Promise<T> {
   }
 }
 
-// Remove sequencias longas de digitos de qualquer texto vindo do upstream.
-// Defesa em profundidade: nunca dependemos da promessa de que o Asaas nao ecoa
-// um PAN dentro de uma mensagem de validacao.
-function semDigitosLongos(texto: string): string {
-  return texto.replace(/\d{12,}/g, '[redigido]');
+// Tira dado pessoal de qualquer texto vindo do upstream antes do log: e-mail
+// e qualquer numero com 8 digitos ou mais, mesmo com ponto, traco, barra,
+// parenteses ou espaco no meio (CPF, CNPJ, telefone, cartao). Defesa em
+// profundidade: nunca dependemos da promessa de que o Asaas nao ecoa o dado
+// do cliente numa mensagem de validacao (auditoria 2026-12-17, B17).
+function semDadoPessoal(texto: string): string {
+  return texto
+    .replace(/[^\s@]+@[^\s@]+/g, '[redigido]')
+    .replace(/\d(?:[\d.\-\/() ]*\d){7,}/g, '[redigido]');
 }
 
 // Erro de validacao do Asaas. `code` e um identificador de maquina (seguro);
@@ -84,7 +88,7 @@ async function validationDetail(res: Response): Promise<string> {
     };
     const first = data.errors?.[0];
     if (!first) return 'sem detalhe';
-    return semDigitosLongos(`${first.code ?? '?'}: ${first.description ?? '?'}`);
+    return semDadoPessoal(`${first.code ?? '?'}: ${first.description ?? '?'}`);
   } catch {
     return 'corpo ilegivel';
   }

@@ -9,7 +9,7 @@ import {
   sanitizeInvitationSent,
   sanitizeChatList,
 } from './lib/sanitize';
-import { cursorParaOrigem } from './lib/cursor';
+import { abreCursor, cursorParaOrigem, selaCursor } from './lib/cursor';
 import { motivoDaOrigem } from './lib/erros';
 import { idValido, lerBooleano, lerData, lerEntrada, lerLimite } from './lib/entrada';
 import { linkedin, TETO_LEITURAS_CAIXA } from './routes/linkedin';
@@ -310,18 +310,26 @@ v1.post('/invitations', async (c) => {
 // GET /v1/chats: listar chats do tenant (para obter chat_id). Leitura, sem rate
 // limit. O filtro por account_id e server-side: o tenant so ve os proprios chats.
 // Teto de abuso da caixa de entrada (revisao F2.41): sem cota, mas com corte.
+const ESCOPO_CHATS = 'chats';
+
 v1.get('/chats', tetoDeTentativas('inbox_reads', TETO_LEITURAS_CAIXA), async (c) => {
   const tenant = c.get('tenant');
 
-  // O cursor da origem carrega o account_id DENTRO dele, e a origem obedece a
-  // esse valor antes do que mandamos no query string: sem reescrever, um
-  // cursor forjado leria a conta de outro tenant (achado E2E de 2026-09-13).
-  // Entra sempre com a conta resolvida no servidor; cursor ilegivel nao vira
-  // requisicao.
+  // Cursor lacrado, como nas outras listas (auditoria 2026-12-17, B22): so
+  // abre com a conta da chave e o escopo desta rota; de outra conta, de outra
+  // rota ou adulterado responde 400 sem tocar a origem. O cursor da origem
+  // carrega o account_id dentro e a origem obedece a ele, entao ainda entra
+  // reescrito com a conta resolvida no servidor (achado E2E de 2026-09-13).
   const cursorDoCliente = c.req.query('cursor');
   let cursor: string | undefined;
   if (cursorDoCliente !== undefined) {
-    const reescrito = cursorParaOrigem(cursorDoCliente, tenant.unipileAccountId);
+    const aberto = await abreCursor(
+      c.env.UNIPILE_MASTER_TOKEN,
+      tenant.unipileAccountId,
+      ESCOPO_CHATS,
+      cursorDoCliente,
+    );
+    const reescrito = aberto && cursorParaOrigem(aberto, tenant.unipileAccountId);
     if (!reescrito) {
       return c.json({ error: 'invalid_cursor' }, 400);
     }
@@ -357,7 +365,14 @@ v1.get('/chats', tetoDeTentativas('inbox_reads', TETO_LEITURAS_CAIXA), async (c)
   // Whitelist por item: o objeto de chat da Unipile carrega o account_id da
   // conta-mestra; aqui so passam os campos de ChatSummary (white-label).
   const data = await jsonOuVazio(res);
-  return c.json({ ok: true, data: sanitizeChatList(data) });
+  const { items, cursorDaOrigem } = sanitizeChatList(data);
+  const proximo = await selaCursor(
+    c.env.UNIPILE_MASTER_TOKEN,
+    tenant.unipileAccountId,
+    ESCOPO_CHATS,
+    cursorDaOrigem,
+  );
+  return c.json({ ok: true, data: { items, cursor: proximo } });
 });
 
 // Self-service do tenant (fase 2): rotacao de chave e webhook. Dentro do /v1,
