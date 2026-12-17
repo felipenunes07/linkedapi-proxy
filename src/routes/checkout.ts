@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../types';
-import { listAccounts } from '../lib/unipile';
-import { supabaseRpcSelect, supabaseInsert, supabaseDelete, supabaseSelect, supabaseUpdate } from '../lib/supabase';
+import { reserveCaktoSeat } from '../lib/capacidadeCakto';
+import { supabaseInsert, supabaseDelete, supabaseSelect, supabaseUpdate } from '../lib/supabase';
 import { attemptKey, bumpAttempts } from '../lib/throttle';
 import { hashApiKey } from '../lib/hash';
 import { randomHex32 } from '../lib/random';
@@ -629,18 +629,9 @@ async function venderCakto(c: Ctx, pedido: Pedido): Promise<Response> {
   const offer = (pedido.period === 'annual' ? c.env.CAKTO_ANNUAL_OFFER_ID : c.env.CAKTO_OFFER_ID)!;
   let soldOut = false;
   try {
-    const response = await listAccounts(c.env);
-    if (!response.ok) throw new Error('capacity_unavailable');
-    const master = await response.json<{ items?: {id?: string}[]; cursor?: string }>();
-    if (!Array.isArray(master.items) || master.cursor || master.items.some((item) => typeof item?.id !== 'string' || !item.id)) {
-      throw new Error('capacity_incomplete');
-    }
-    const rows = await supabaseRpcSelect<{ reserved: boolean }>(c.env, 'reserve_cakto_checkout', {
-      p_tenant: tenantId, p_ref: ref, p_period: pedido.period, p_offer: offer, p_price: pedido.preco,
-      p_cap: Number(c.env.SEAT_CAP ?? DEFAULT_SEAT_CAP), p_master_ids: master.items.map((item) => item.id),
-    });
-    soldOut = rows[0]?.reserved === false;
-    if (rows[0]?.reserved !== true) throw new Error('reservation_failed');
+    const row = await reserveCaktoSeat(c.env, tenantId, ref, pedido.period, offer, pedido.preco);
+    soldOut = row?.reserved === false;
+    if (row?.reserved !== true) throw new Error('reservation_failed');
   } catch {
     await supabaseDelete(c.env, 'tenants', { id: `eq.${tenantId}` }).catch(() => {
       console.error(`checkout_orphan_tenant: ${tenantId}`);
@@ -676,17 +667,18 @@ function respostaCakto(
 // nao pode ganhar sessao do tenant que essa pessoa ainda vai pagar. Quem pagar
 // recebe o acesso no e-mail de boas-vindas.
 async function reabrirCakto(c: Ctx, ref: string, period: Pedido['period']): Promise<Response> {
-  const linhas = await supabaseSelect<{ billing_period?: string; cakto_offer_id?: string; plan_price_brl?: number }>(c.env, 'billing_subscriptions', {
+  const linhas = await supabaseSelect<{ created_at: string; billing_period?: string; cakto_offer_id?: string; plan_price_brl?: number }>(c.env, 'billing_subscriptions', {
     provider: 'eq.cakto',
     cakto_ref: `eq.${ref}`,
     status: 'eq.pending',
-    select: 'billing_period,cakto_offer_id,plan_price_brl',
+    select: 'created_at,billing_period,cakto_offer_id,plan_price_brl',
     limit: '1',
   });
   if (!linhas[0]) {
     return c.json({ error: 'checkout_in_progress' }, 409);
   }
   const sub = linhas[0];
+  if (!(Date.parse(sub.created_at) > Date.now() - PIX_VALIDADE_MS)) return c.json({ error: 'checkout_in_progress' }, 409);
   if ((sub.billing_period ?? 'monthly') !== period) return c.json({ error: 'checkout_in_progress' }, 409);
   const offer = sub.cakto_offer_id ?? c.env.CAKTO_OFFER_ID;
   if (!offer) return c.json({ error: 'checkout_in_progress' }, 409);

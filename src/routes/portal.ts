@@ -974,7 +974,13 @@ portal.post('/reactivate', async (c) => {
   const [linha] = await assinaturaDoTenant(c.env, sessao.tenantId);
   const oferta = linha && ofertaParaRetorno(c.env, linha);
   if (!oferta) return c.json({ error: 'reactivation_unavailable' }, 409);
-  const url = await iniciarRetorno(c.env, sessao.tenantId, oferta);
+  let url: string | null;
+  try {
+    url = await iniciarRetorno(c.env, sessao.tenantId, oferta);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'sold_out') return c.json({ error: 'sold_out' }, 503);
+    return c.json({ error: 'billing_unavailable' }, 502);
+  }
   if (!url) return c.json({ error: 'reactivation_unavailable' }, 409);
   return c.json({ ok: true, data: { checkout_url: url } });
 });

@@ -65,8 +65,17 @@ function tabela(table: string): Record<string, unknown>[] {
 vi.mock('../src/lib/supabase', () => ({
   supabaseRpcSelect: vi.fn(async (_env: Env, fn: string, args: Record<string, unknown>) => {
     if (fn !== 'reserve_cakto_checkout') throw Error('unexpected RPC');
+    if (args.p_return) {
+      const original = db.billing.find(row => row.tenant_id === args.p_tenant && row.status === 'canceled');
+      if (!original) return [];
+      const row = original as BillingRow & {return_ref?: string; return_offer_id?: string};
+      row.return_ref ??= String(args.p_ref);
+      row.return_offer_id ??= String(args.p_offer);
+      Object.assign(row, {return_price_brl: args.p_price});
+      return [{reserved: true, checkout_ref: row.return_ref, offer_id: row.return_offer_id}];
+    }
     if ((args.p_master_ids as string[]).length >= Number(args.p_cap)) return [{ reserved: false }];
-    db.billing.push({ tenant_id: String(args.p_tenant), provider: 'cakto', status: 'pending',
+    db.billing.push({ tenant_id: String(args.p_tenant), provider: 'cakto', status: 'pending', created_at: new Date().toISOString(),
       cakto_ref: String(args.p_ref), cakto_offer_id: args.p_offer, billing_period: args.p_period,
       plan_price_brl: args.p_price } as BillingRow);
     return [{ reserved: true }];
@@ -868,6 +877,7 @@ it('retorno Cakto mantém o tenant cancelado até aprovar a nova oferta e ignora
   db.billing.push({ tenant_id: 't1', status: 'canceled', provider: 'cakto', cakto_subscription_id: 'antiga', cakto_ref: 'ref-antiga' });
   db.accounts.push({ tenant_id: 't1', id: 'linkedin-original', status: 'paused' });
   expect((await app.request('/portal/reactivate', { method: 'POST' }, env)).status).toBe(401);
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({items: []})));
   const oferta = { id: 'mensal', preco: 67 };
   const url = await iniciarRetorno(env, 't1', oferta);
   expect(await iniciarRetorno(env, 't1', oferta)).toBe(url);
