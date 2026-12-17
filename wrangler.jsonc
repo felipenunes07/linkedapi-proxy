@@ -35,6 +35,7 @@
   // Variaveis NAO secretas podem ir em "vars". Segredos, nunca.
   "vars": {
     "ENVIRONMENT": "production",
+    "PAYMENT_PROVIDER": "cakto",
     "CAKTO_OFFER_ID": "t3x5hmf",
     "CAKTO_MONTHLY_CHECKOUT_SLUG": "t3x5hmf_1488318",
     "CAKTO_ANNUAL_OFFER_ID": "nhubazr",
