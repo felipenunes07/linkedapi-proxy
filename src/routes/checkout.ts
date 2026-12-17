@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../types';
-import { supabaseInsert, supabaseDelete, supabaseSelect, supabaseUpdate } from '../lib/supabase';
+import { listAccounts } from '../lib/unipile';
+import { supabaseRpcSelect, supabaseInsert, supabaseDelete, supabaseSelect, supabaseUpdate } from '../lib/supabase';
 import { attemptKey, bumpAttempts } from '../lib/throttle';
 import { hashApiKey } from '../lib/hash';
 import { randomHex32 } from '../lib/random';
@@ -626,24 +627,26 @@ async function venderCakto(c: Ctx, pedido: Pedido): Promise<Response> {
 
   const ref = randomHex32();
   const offer = (pedido.period === 'annual' ? c.env.CAKTO_ANNUAL_OFFER_ID : c.env.CAKTO_OFFER_ID)!;
+  let soldOut = false;
   try {
-    await supabaseInsert(c.env, 'billing_subscriptions', {
-      tenant_id: tenantId,
-      provider: 'cakto',
-      cakto_ref: ref,
-      billing_period: pedido.period,
-      cakto_offer_id: offer,
-      plan_price_brl: pedido.preco,
-      // Preenchido pelo webhook: o comprador escolhe o metodo na Cakto.
-      payment_method: null,
-      status: 'pending',
-      updated_at: new Date().toISOString(),
+    const response = await listAccounts(c.env);
+    if (!response.ok) throw new Error('capacity_unavailable');
+    const master = await response.json<{ items?: {id?: string}[]; cursor?: string }>();
+    if (!Array.isArray(master.items) || master.cursor || master.items.some((item) => typeof item?.id !== 'string' || !item.id)) {
+      throw new Error('capacity_incomplete');
+    }
+    const rows = await supabaseRpcSelect<{ reserved: boolean }>(c.env, 'reserve_cakto_checkout', {
+      p_tenant: tenantId, p_ref: ref, p_period: pedido.period, p_offer: offer, p_price: pedido.preco,
+      p_cap: Number(c.env.SEAT_CAP ?? DEFAULT_SEAT_CAP), p_master_ids: master.items.map((item) => item.id),
     });
+    soldOut = rows[0]?.reserved === false;
+    if (rows[0]?.reserved !== true) throw new Error('reservation_failed');
   } catch {
     await supabaseDelete(c.env, 'tenants', { id: `eq.${tenantId}` }).catch(() => {
       console.error(`checkout_orphan_tenant: ${tenantId}`);
     });
     await pedido.liberarLock();
+    if (soldOut) return c.json({ error: 'sold_out' }, 503);
     return c.json({ error: 'billing_unavailable' }, 502);
   }
 

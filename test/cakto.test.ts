@@ -63,6 +63,14 @@ function tabela(table: string): Record<string, unknown>[] {
 }
 
 vi.mock('../src/lib/supabase', () => ({
+  supabaseRpcSelect: vi.fn(async (_env: Env, fn: string, args: Record<string, unknown>) => {
+    if (fn !== 'reserve_cakto_checkout') throw Error('unexpected RPC');
+    if ((args.p_master_ids as string[]).length >= Number(args.p_cap)) return [{ reserved: false }];
+    db.billing.push({ tenant_id: String(args.p_tenant), provider: 'cakto', status: 'pending',
+      cakto_ref: String(args.p_ref), cakto_offer_id: args.p_offer, billing_period: args.p_period,
+      plan_price_brl: args.p_price } as BillingRow);
+    return [{ reserved: true }];
+  }),
   supabaseSelect: vi.fn(async (_env: Env, table: string, filters: Record<string, string>) => {
     if (table === 'tenants') {
       const id = filters.id?.replace(/^eq\./, '');
@@ -751,6 +759,14 @@ function postCheckout(env: Env, body: unknown = PEDIDO) {
 }
 
 describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
+  beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => Response.json({items: []}))));
+  it('recusa quando a conta mestra lotou ou devolveu uma lista parcial', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({items: [{id: 'externa'}]})));
+    expect((await postCheckout(envCakto({ SEAT_CAP: '1' }))).status).toBe(503);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({items: [], cursor: 'more'})));
+    expect((await postCheckout(envCakto())).status).toBe(502);
+    expect(db.billing).toHaveLength(0);
+  });
   const envCakto = (o: Partial<Env> = {}) =>
     baseEnv({ PAYMENT_PROVIDER: 'cakto', PLAN_PRICE_BRL: '67', ...o });
 
