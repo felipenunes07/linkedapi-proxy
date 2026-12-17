@@ -136,12 +136,17 @@ describe('GET /v1/chats', () => {
     expect(accountUsed).toBe(ACCT_B);
   });
 
-  it('repassa so paginacao, e o cursor vai para a origem com a conta do TENANT', async () => {
-    // O cursor da origem carrega o account_id dentro, e a origem obedece a ele
-    // antes do query string: sem reescrever, um cursor forjado leria a conta de
-    // outro tenant (achado E2E de 2026-09-13).
-    const forjado = 'eyJhY2NvdW50X2lkIjogWyJjb250YS1kZS1PVVRSTyJdLCAibGltaXQiOiAyLCAiY3Vyc29yIjogeyJsYXN0X2lkIjogIngifX0=';
-    const res = await getChats(KEY_A, `?limit=10&cursor=${forjado}`);
+  it('cursor sai lacrado e volta para a origem como veio, com a conta do TENANT', async () => {
+    const daOrigem = btoa(JSON.stringify({ account_id: [ACCT_A], limit: 2, cursor: { last_id: 'x' } }));
+    vi.mocked(listChats).mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], cursor: daOrigem }), { status: 200 }),
+    );
+    const primeira = (await (await getChats(KEY_A)).json()) as { data: { cursor: string } };
+    const lacrado = primeira.data.cursor;
+    // Opaco: nem a conta nem o formato da origem saem.
+    expect(() => JSON.parse(atob(lacrado))).toThrow();
+
+    const res = await getChats(KEY_A, `?limit=10&cursor=${lacrado}`);
     expect(res.status).toBe(200);
     const [, accountUsed, opts] = vi.mocked(listChats).mock.calls.at(-1) ?? [];
     expect(accountUsed).toBe(ACCT_A);
@@ -149,6 +154,27 @@ describe('GET /v1/chats', () => {
     const enviado = JSON.parse(atob(String(opts?.cursor)));
     expect(enviado.account_id).toEqual([ACCT_A]);
     expect(enviado.cursor).toEqual({ last_id: 'x' });
+  });
+
+  it('cursor de OUTRA conta: 400 invalid_cursor e a origem nem e chamada (doc)', async () => {
+    const daOrigem = btoa(JSON.stringify({ account_id: [ACCT_B], cursor: { last_id: 'y' } }));
+    vi.mocked(listChats).mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], cursor: daOrigem }), { status: 200 }),
+    );
+    const deB = ((await (await getChats(KEY_B)).json()) as { data: { cursor: string } }).data.cursor;
+    vi.mocked(listChats).mockClear();
+    const res = await getChats(KEY_A, `?cursor=${deB}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_cursor' });
+    expect(listChats).not.toHaveBeenCalled();
+  });
+
+  it('cursor forjado em base64 comum (formato antigo, com outra conta): 400', async () => {
+    const forjado = 'eyJhY2NvdW50X2lkIjogWyJjb250YS1kZS1PVVRSTyJdLCAibGltaXQiOiAyLCAiY3Vyc29yIjogeyJsYXN0X2lkIjogIngifX0=';
+    vi.mocked(listChats).mockClear();
+    const res = await getChats(KEY_A, `?cursor=${forjado}`);
+    expect(res.status).toBe(400);
+    expect(listChats).not.toHaveBeenCalled();
   });
 
   it('cursor ilegivel nao vira requisicao: 400 e a origem nem e chamada', async () => {
