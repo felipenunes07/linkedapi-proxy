@@ -811,7 +811,13 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     expect(db.billing).toHaveLength(1);
   });
 
-  it('Cakto sem oferta ou sem credencial configurada: a rota nem existe (404)', async () => {
+  it('checkout hospedado aceita pagamento sem credencial de gestão da conta', async () => {
+    const env = envCakto({ CAKTO_CLIENT_ID: undefined, CAKTO_CLIENT_SECRET: undefined });
+    const resposta = await postCheckout(env);
+    expect(resposta.status).toBe(200);
+  });
+
+  it('Cakto sem oferta ou sem segredo de webhook: a rota nem existe (404)', async () => {
     expect((await postCheckout(envCakto({ CAKTO_OFFER_ID: undefined }))).status).toBe(404);
     expect((await postCheckout(envCakto({ CAKTO_WEBHOOK_SECRET: undefined }))).status).toBe(404);
   });

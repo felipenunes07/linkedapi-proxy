@@ -16,12 +16,7 @@ const TIMEOUT_MS = 10_000;
 const TOLERANCIA_ASSINATURA_S = 5 * 60;
 
 export function caktoVendaConfigurada(env: Env): boolean {
-  return Boolean(
-    env.CAKTO_OFFER_ID &&
-      env.CAKTO_WEBHOOK_SECRET &&
-      env.CAKTO_CLIENT_ID &&
-      env.CAKTO_CLIENT_SECRET,
-  );
+  return Boolean(env.CAKTO_OFFER_ID && env.CAKTO_WEBHOOK_SECRET);
 }
 
 // Checkout hospedado: nao ha endpoint de "criar checkout". O link e fixo por

@@ -784,7 +784,8 @@ portal.get('/subscription', async (c) => {
   // (no Pix Automatico ela nasce depois da autorizacao). Falha de rede nao
   // derruba a tela: o campo volta nulo.
   let proxima: string | null = null;
-  if (linha.status === 'active') {
+  const gestaoHospedada = linha.provider === 'cakto' && !(c.env.CAKTO_CLIENT_ID && c.env.CAKTO_CLIENT_SECRET);
+  if (linha.status === 'active' && !gestaoHospedada) {
     proxima = await provedorDoVinculo(linha).proximaCobranca(c.env, linha);
   }
 
@@ -801,7 +802,8 @@ portal.get('/subscription', async (c) => {
       grace_until: linha.grace_until ?? null,
       payment_url: linha.provider === 'cakto' && linha.status === 'overdue' ? CAKTO_PAYMENT_PORTAL : null,
       can_reactivate: !!ofertaParaRetorno(c.env, linha),
-      can_cancel: linha.status === 'active' || linha.status === 'overdue',
+      ...(gestaoHospedada && linha.status !== 'canceled' ? { management_url: CAKTO_PAYMENT_PORTAL } : {}),
+      can_cancel: !gestaoHospedada && (linha.status === 'active' || linha.status === 'overdue'),
     },
   });
 });
@@ -831,6 +833,9 @@ portal.post('/cancel', async (c) => {
   }
 
   // Desliga tudo o que pode cobrar de novo, no gateway em que o vinculo nasceu.
+  if (linha.provider === 'cakto' && !(c.env.CAKTO_CLIENT_ID && c.env.CAKTO_CLIENT_SECRET)) {
+    return c.json({ error: 'manage_at_provider', management_url: CAKTO_PAYMENT_PORTAL }, 409);
+  }
   const desligou = await provedorDoVinculo(linha).cancelarRenovacao(c.env, linha);
   if (!desligou) {
     console.error(`portal_cancel_gateway_failed: ${s.tenantId}`);
