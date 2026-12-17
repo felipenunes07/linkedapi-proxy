@@ -11,6 +11,7 @@ import { createHostedAuthLink } from './unipile';
 import { aplicarDominioProprio } from './dominio';
 import { emailConfigured, sendEmail } from './email';
 import { effectiveLimits } from './limits';
+import { assinaturaValendo } from './billing';
 
 // Painel do cliente (F2.20): credenciais do painel, link do wizard de conexao,
 // contagem de seats e os e-mails de acesso. As rotas moram em
@@ -82,6 +83,7 @@ interface TenantIdOnlyRow {
 
 interface BillingRow {
   status: string;
+  access_until?: string | null;
 }
 
 // URL da pagina do painel na landing. So https: o link carrega a credencial.
@@ -460,14 +462,33 @@ export async function createConnectLink(
 // cliente digitou entra no HTML.
 // ---------------------------------------------------------------------------
 
-function emailHtml(titulo: string, texto: string, link: string, botao: string, validade: string): string {
-  return `<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif">
-<div style="max-width:520px;margin:24px auto;background:#ffffff;border-radius:12px;padding:28px">
+interface EmailDeAcesso {
+  titulo: string;
+  texto: string;
+  link: string;
+  botao: string;
+  validade: string;
+  // Links das outras contas do mesmo e-mail (cada uma num grupo proprio).
+  extras?: string[];
+  // So no e-mail pedido pelo "Entrar": o de pagamento confirmado o cliente
+  // nao pediu, ele e consequencia da compra.
+  pedido?: boolean;
+}
+
+function emailHtml(e: EmailDeAcesso): string {
+  const extras = (e.extras ?? [])
+    .map((l, n) => `<li style="margin:0 0 8px"><a href="${l}" style="color:#0F2736">Entrar na conta ${n + 2}</a></li>`)
+    .join('');
+  return `<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:16px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif">
+<div style="max-width:520px;margin:8px auto;background:#ffffff;border-radius:12px;padding:28px">
 <p style="font-size:14px;font-weight:bold;color:#0F2736;margin:0 0 18px">Playbook API</p>
-<h1 style="font-size:20px;color:#0F2736;margin:0 0 12px">${titulo}</h1>
-<p style="font-size:15px;color:#333333;line-height:1.5;margin:0">${texto}</p>
-<p style="margin:26px 0"><a href="${link}" style="background:#DDDF4C;color:#0F2736;padding:13px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">${botao}</a></p>
-<p style="font-size:12px;color:#777777;line-height:1.5;margin:0">Este link e pessoal, funciona uma unica vez e vale por ${validade}. Depois de aberto, o painel fica salvo no seu navegador. Se voce nao pediu este e-mail, pode ignorar.</p>
+<h1 style="font-size:20px;color:#0F2736;margin:0 0 12px">${e.titulo}</h1>
+<p style="font-size:15px;color:#333333;line-height:1.5;margin:0">${e.texto}</p>
+<p style="margin:26px 0"><a href="${e.link}" style="background:#DDDF4C;color:#0F2736;padding:13px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">${e.botao}</a></p>
+${extras ? `<p style="font-size:14px;color:#333333;margin:0 0 8px">Você tem mais de uma conta. Links das demais:</p><ul style="font-size:14px;padding-left:18px;margin:0 0 20px">${extras}</ul>` : ''}
+<p style="font-size:12px;color:#777777;line-height:1.5;margin:0">Este link é pessoal, funciona uma única vez e vale por ${e.validade}. Depois de aberto, o painel fica salvo no seu navegador.${e.pedido ? ' Se você não pediu este e-mail, pode ignorar.' : ''}</p>
+<p style="font-size:12px;color:#777777;line-height:1.5;margin:16px 0 0">Se o botão não abrir, copie este endereço no navegador:<br><span style="word-break:break-all">${e.link}</span></p>
+<p style="font-size:12px;color:#777777;margin:16px 0 0">Dúvidas: contato@playbooklab.com.br</p>
 </div></body></html>`;
 }
 
@@ -518,15 +539,17 @@ export async function enviarBoasVindas(env: Env, tenantId: string): Promise<void
           'Seu pagamento da Playbook API foi confirmado.\n\n' +
           'Abra o painel para conectar seu LinkedIn e gerar sua chave de API:\n' +
           `${link}\n\n` +
-          'Este link e pessoal, funciona uma unica vez e vale por 72 horas. ' +
-          'Depois, peca um novo em "Entrar" no painel.',
-        html: emailHtml(
-          'Pagamento confirmado',
-          'Sua assinatura esta ativa. Abra o painel para conectar seu LinkedIn e gerar sua chave de API. Leva dois minutos.',
+          'Este link é pessoal, funciona uma única vez e vale por 72 horas. ' +
+          'Depois, peça um novo em "Entrar" no painel.\n\n' +
+          'Dúvidas: contato@playbooklab.com.br',
+        html: emailHtml({
+          titulo: 'Pagamento confirmado',
+          texto:
+            'Sua assinatura está ativa. Abra o painel para conectar seu LinkedIn e gerar sua chave de API. Leva dois minutos.',
           link,
-          'Abrir meu painel',
-          '72 horas',
-        ),
+          botao: 'Abrir meu painel',
+          validade: '72 horas',
+        }),
       });
     }
   } finally {
@@ -574,14 +597,17 @@ export async function enviarLinkDeAcesso(env: Env, email: string): Promise<void>
   for (const tenant of tenants) {
     const grupo = grupoDe.get(tenant.id) ?? tenant.id;
     if (jaEnviados.has(grupo)) continue;
-    // So quem ja pagou ao menos uma vez (ativo ou em atraso) recebe acesso.
+    // So quem ja pagou ao menos uma vez recebe acesso: ativo, em atraso (para
+    // ver o aviso e pagar) ou cancelado ainda dentro do periodo pago
+    // (auditoria 2026-12-17: esse cliente ficava trancado fora do painel).
     const subs = await supabaseSelect<BillingRow>(env, 'billing_subscriptions', {
       tenant_id: `eq.${tenant.id}`,
-      status: 'in.(active,overdue)',
-      select: 'status',
+      status: 'in.(active,overdue,canceled)',
+      select: 'status,access_until',
       limit: '1',
     });
-    if (!subs[0]) continue;
+    const sub = subs[0];
+    if (!sub || (sub.status === 'canceled' && !assinaturaValendo(sub))) continue;
     const link = await createPortalLink(env, tenant.id, LOGIN_LINK_TTL_MS);
     if (link) {
       links.push(link);
@@ -595,24 +621,28 @@ export async function enviarLinkDeAcesso(env: Env, email: string): Promise<void>
   const principal = links[0]!;
   const extras =
     links.length > 1
-      ? '\n\nVoce tem mais de uma conta. Links das demais:\n' + links.slice(1).join('\n')
+      ? '\n\nVocê tem mais de uma conta. Links das demais:\n' + links.slice(1).join('\n')
       : '';
   const ok = await sendEmail(env, {
     to: email,
-    subject: 'Seu link de acesso a Playbook API',
+    subject: 'Seu link de acesso à Playbook API',
     text:
-      'Aqui esta o link para entrar no seu painel da Playbook API:\n' +
+      'Aqui está o link para entrar no seu painel da Playbook API:\n' +
       `${principal}${extras}\n\n` +
-      'Este link e pessoal, funciona uma unica vez e vale por 30 minutos.',
-    html: emailHtml(
-      'Seu link de acesso',
-      links.length > 1
-        ? 'Aqui esta o link para entrar no painel da sua conta mais recente. Os links das demais contas estao na versao em texto deste e-mail.'
-        : 'Aqui esta o link para entrar no seu painel da Playbook API.',
-      principal,
-      'Entrar no painel',
-      '30 minutos',
-    ),
+      'Este link é pessoal, funciona uma única vez e vale por 30 minutos. ' +
+      'Se você não pediu este e-mail, pode ignorar.',
+    html: emailHtml({
+      titulo: 'Seu link de acesso',
+      texto:
+        links.length > 1
+          ? 'Aqui está o link para entrar no painel da sua conta mais recente.'
+          : 'Aqui está o link para entrar no seu painel da Playbook API.',
+      link: principal,
+      botao: 'Entrar no painel',
+      validade: '30 minutos',
+      extras: links.slice(1),
+      pedido: true,
+    }),
   });
   if (!ok) {
     console.error('portal_access_email_failed');

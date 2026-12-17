@@ -380,6 +380,8 @@ describe('GET /portal/status', () => {
         name: 'Cliente B',
         email: 'b@example.com',
         subscription: 'active',
+        paid_access: true,
+        access_until: null,
         linkedin: 'active',
         has_key: true,
         // Override do tenant nas duas acoes da V1; as demais no default.
@@ -1218,5 +1220,107 @@ describe('portal: assinatura e cancelamento (F2.37)', () => {
     const res = await req('/portal/cancel', { method: 'POST' });
     expect(res.status).toBe(401);
     expect(db.billing_subscriptions!.find(b => b.tenant_id === 'tA')!.status).toBe('active');
+  });
+});
+
+// Auditoria 2026-12-17: quem cancela continua com acesso ate o fim do periodo
+// pago (termos, item 6). O painel trancava esse cliente: o "Entrar" so mandava
+// link para `active`/`overdue` e reconectar o LinkedIn exigia `active`.
+describe('portal: cancelado ainda dentro do periodo pago', () => {
+  const daqui = (dias: number) => new Date(Date.now() + dias * 86_400_000).toISOString();
+  const cancelarA = (ate: string) => {
+    const b = db.billing_subscriptions!.find((x) => x.tenant_id === 'tA')!;
+    b.status = 'canceled';
+    b.access_until = ate;
+  };
+
+  it('recebe o link de acesso pelo "Entrar"', async () => {
+    cancelarA(daqui(10));
+    const res = await req('/portal/login', { method: 'POST', body: { email: 'a@example.com' } });
+    expect(res.status).toBe(200);
+    await vi.waitFor(() => expect(sendEmail).toHaveBeenCalledTimes(1));
+  });
+
+  it('periodo pago vencido: nao recebe link (a conta ja esta encerrada)', async () => {
+    cancelarA(daqui(-1));
+    await req('/portal/login', { method: 'POST', body: { email: 'a@example.com' } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('consegue reconectar o LinkedIn que caiu', async () => {
+    cancelarA(daqui(10));
+    db.connected_accounts!.push({
+      id: 'ca-a', tenant_id: 'tA', unipile_account_id: 'ua-a', provider: 'linkedin',
+      status: 'disconnected', created_at: '2026-09-03T00:00:00.000Z',
+    });
+    const res = await req('/portal/connect', { method: 'POST', token: TOKEN_A });
+    expect(res.status).toBe(200);
+  });
+
+  it('periodo pago vencido: reconectar da 402', async () => {
+    cancelarA(daqui(-1));
+    const res = await req('/portal/connect', { method: 'POST', token: TOKEN_A });
+    expect(res.status).toBe(402);
+    expect(createHostedAuthLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('portal: cancelar assinatura paga sem id no gateway (auditoria 2026-12-17)', () => {
+  it('cartao pago cujo id da assinatura nunca foi gravado: 502, nada muda', async () => {
+    const b = db.billing_subscriptions!.find((x) => x.tenant_id === 'tA')!;
+    b.status = 'active';
+    b.payment_method = 'card';
+    b.asaas_subscription_id = null;
+    b.asaas_authorization_id = null;
+    const res = await req('/portal/cancel', { method: 'POST', token: TOKEN_A });
+    expect(res.status).toBe(502);
+    expect(b.status).toBe('active');
+  });
+
+  it('checkout que nunca foi pago: cancela aqui mesmo', async () => {
+    const b = db.billing_subscriptions!.find((x) => x.tenant_id === 'tA')!;
+    b.status = 'pending';
+    b.asaas_subscription_id = null;
+    b.asaas_authorization_id = null;
+    const res = await req('/portal/cancel', { method: 'POST', token: TOKEN_A });
+    expect(res.status).toBe(200);
+    expect(db.billing_subscriptions!.find((x) => x.tenant_id === 'tA')!.status).toBe('canceled');
+  });
+});
+
+describe('e-mail de acesso: texto revisado (auditoria 2026-12-17)', () => {
+  it('acentuado, com o link por extenso e o aviso de quem nao pediu', async () => {
+    await req('/portal/login', { method: 'POST', body: { email: 'a@example.com' } });
+    await vi.waitFor(() => expect(sendEmail).toHaveBeenCalledTimes(1));
+    const msg = vi.mocked(sendEmail).mock.calls[0]![1];
+    expect(msg.subject).toBe('Seu link de acesso à Playbook API');
+    for (const parte of [msg.text, msg.html]) {
+      expect(parte).toContain('Este link é pessoal, funciona uma única vez');
+      expect(parte).toContain('Se você não pediu este e-mail');
+      expect(parte).not.toMatch(/\b(voce|unica|esta ativa|e pessoal)\b/);
+    }
+    const link = msg.text.match(/https:\/\/\S+#t=lk_plink_[0-9a-f]{64}/)![0];
+    expect(msg.html.split(link).length - 1).toBe(2);
+  });
+});
+
+describe('GET /portal/status: cancelado no periodo pago (auditoria 2026-12-17)', () => {
+  it('diz que ainda da direito de uso e ate quando', async () => {
+    const ate = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    const b = db.billing_subscriptions!.find((x) => x.tenant_id === 'tA')!;
+    b.status = 'canceled';
+    b.access_until = ate;
+    const res = await req('/portal/status', { token: TOKEN_A });
+    const body = (await res.json()) as { data: Row };
+    expect(body.data).toMatchObject({ subscription: 'canceled', paid_access: true, access_until: ate });
+  });
+  it('periodo vencido: sem direito de uso', async () => {
+    const b = db.billing_subscriptions!.find((x) => x.tenant_id === 'tA')!;
+    b.status = 'canceled';
+    b.access_until = new Date(Date.now() - 86_400_000).toISOString();
+    const res = await req('/portal/status', { token: TOKEN_A });
+    const body = (await res.json()) as { data: Row };
+    expect(body.data.paid_access).toBe(false);
   });
 });

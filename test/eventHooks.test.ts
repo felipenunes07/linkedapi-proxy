@@ -1299,6 +1299,82 @@ describe('POST /hooks/billing, assinatura cancelada (F2.37)', () => {
     expect(ate).toBeLessThan(Date.parse('2026-10-16'));
   });
 
+  // Auditoria 2026-12-17: o update do pagamento era so por tenant, sem olhar
+  // o status. Uma confirmacao reentregue depois do cancelamento devolvia
+  // `active` a uma assinatura que nao existe mais no Asaas, e como nunca
+  // vinha cobranca nova, o acesso nunca acabava.
+  const cancelar = () => {
+    const linha = db.billing.find((b) => b.tenant_id === 'tCan') as Record<string, unknown>;
+    linha.status = 'canceled';
+    linha.access_until = '2026-10-13T00:00:00.000Z';
+    return linha;
+  };
+
+  it('confirmacao reentregue depois do cancelamento nao reativa a assinatura', async () => {
+    const linha = cancelar();
+    const res = await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_CONFIRMED',
+        payment: { id: 'pay_can', subscription: 'sub_can', dueDate: '2026-09-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(res.status).toBe(200);
+    expect(linha.status).toBe('canceled');
+    // O periodo pago nao encolhe nem cresce com evento velho.
+    expect(linha.access_until).toBe('2026-10-13T00:00:00.000Z');
+  });
+
+  it('atraso depois do cancelamento nao corta o periodo ja pago', async () => {
+    const linha = cancelar();
+    const res = await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_OVERDUE',
+        payment: { id: 'pay_can2', subscription: 'sub_can', dueDate: '2026-10-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(res.status).toBe(200);
+    expect(linha.status).toBe('canceled');
+    expect(db.accounts.find((a) => a.tenant_id === 'tCan')?.status).toBe('active');
+  });
+
+  it('estorno depois do cancelamento pausa na hora e continua cancelada', async () => {
+    const linha = cancelar();
+    vi.mocked(listPayments).mockResolvedValue([
+      cobrancaDe('pay_can', 'REFUNDED', 'sub_can', '2026-09-10'),
+    ]);
+    const res = await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_REFUNDED',
+        payment: { id: 'pay_can', subscription: 'sub_can', dueDate: '2026-09-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(res.status).toBe(200);
+    expect(linha.status).toBe('canceled');
+    expect(Date.parse(String(linha.access_until))).toBeLessThanOrEqual(Date.now());
+    expect(db.accounts.find((a) => a.tenant_id === 'tCan')?.status).toBe('paused');
+  });
+
+  it('confirmacao velha reentregue nao faz o periodo pago voltar no tempo', async () => {
+    const linha = db.billing.find((b) => b.tenant_id === 'tCan') as Record<string, unknown>;
+    linha.access_until = '2026-11-12T00:00:00.000Z';
+    await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_CONFIRMED',
+        payment: { id: 'pay_velho', subscription: 'sub_can', dueDate: '2026-08-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(linha.status).toBe('active');
+    expect(linha.access_until).toBe('2026-11-12T00:00:00.000Z');
+  });
+
   it('evento de assinatura desconhecida nao cria nem toca nada', async () => {
     const res = await post(
       '/hooks/billing',
