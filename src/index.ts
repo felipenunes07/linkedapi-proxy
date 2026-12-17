@@ -1,3 +1,4 @@
+import { processarCarencia } from './lib/carencia';
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { Env, Variables } from './types';
@@ -400,6 +401,9 @@ export default Object.assign(app, {
         console.error(`limpeza_falhou: ${err instanceof Error ? err.message : 'erro'}`);
       }),
     );
+    ctx.waitUntil(processarCarencia(env).catch((err: unknown) => {
+      console.error(`carencia_falhou: ${err instanceof Error ? err.message : 'erro'}`);
+    }));
     // Quem cancelou e ja passou do periodo pago: a conta pausa aqui (F2.37).
     ctx.waitUntil(
       pausarAcessosVencidos(env).catch((err: unknown) => {

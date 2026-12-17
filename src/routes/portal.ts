@@ -26,7 +26,7 @@ import {
   WEBHOOK_EVENTS,
 } from '../lib/clientWebhooks';
 import { accountIdPublico } from '../lib/contas';
-import { assinaturaValendo } from '../lib/billing';
+import { assinaturaValendo, CAKTO_PAYMENT_PORTAL } from '../lib/billing';
 import {
   resolvePortalToken,
   exchangeLinkToken,
@@ -144,7 +144,7 @@ async function assinaturaDaDireito(env: Env, tenantId: string): Promise<boolean>
   const rows = await supabaseSelect<{ status: string; access_until?: string | null }>(
     env,
     'billing_subscriptions',
-    { tenant_id: `eq.${tenantId}`, select: 'status,access_until', limit: '1' },
+    { tenant_id: `eq.${tenantId}`, select: 'status,access_until,grace_until', limit: '1' },
   );
   return assinaturaValendo(rows[0]);
 }
@@ -223,7 +223,7 @@ portal.get('/status', async (c) => {
     supabaseSelect<{ status: string; access_until?: string | null }>(
       c.env,
       'billing_subscriptions',
-      { tenant_id: `eq.${s.tenantId}`, select: 'status,access_until', limit: '1' },
+      { tenant_id: `eq.${s.tenantId}`, select: 'status,access_until,grace_until', limit: '1' },
     ).then((r) => r[0]),
     tenantAccounts(c.env, s.tenantId),
     supabaseSelect<IdRow>(c.env, 'api_keys', {
@@ -745,6 +745,7 @@ interface AssinaturaRow {
   asaas_authorization_id: string | null;
   cakto_subscription_id: string | null;
   access_until: string | null;
+  grace_until?: string | null;
   created_at: string;
 }
 
@@ -758,7 +759,7 @@ function assinaturaDoTenant(env: Env, tenantId: string): Promise<AssinaturaRow[]
   return supabaseSelect<AssinaturaRow>(env, 'billing_subscriptions', {
     tenant_id: `eq.${tenantId}`,
     select:
-      'status,payment_method,provider,asaas_subscription_id,asaas_authorization_id,cakto_subscription_id,access_until,created_at,billing_period,plan_price_brl',
+      'status,payment_method,provider,asaas_subscription_id,asaas_authorization_id,cakto_subscription_id,access_until,grace_until,created_at,billing_period,plan_price_brl',
     limit: '1',
   });
 }
@@ -797,6 +798,8 @@ portal.get('/subscription', async (c) => {
       method: linha.payment_method ? (METODO_LEGIVEL[linha.payment_method] ?? null) : null,
       next_charge: proxima,
       access_until: linha.access_until,
+      grace_until: linha.grace_until ?? null,
+      payment_url: linha.provider === 'cakto' && linha.status === 'overdue' ? CAKTO_PAYMENT_PORTAL : null,
       can_reactivate: !!ofertaParaRetorno(c.env, linha),
       can_cancel: linha.status === 'active' || linha.status === 'overdue',
     },

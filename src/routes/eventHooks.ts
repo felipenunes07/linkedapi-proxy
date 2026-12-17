@@ -738,7 +738,7 @@ eventHooks.post('/billing', async (c) => {
 // ---------------------------------------------------------------------------
 
 const CAKTO_PAGO = new Set(['purchase_approved', 'subscription_renewed', 'subscription_late_recovered']);
-const CAKTO_ATRASADO = new Set(['subscription_late']);
+const CAKTO_ATRASADO = new Set(['subscription_late', 'subscription_renewal_refused']);
 // Estorno e contestacao: o dinheiro voltou ou esta em disputa. Mesma regra do
 // PAYMENT_REFUNDED e do chargeback do Asaas: pausa, nunca apaga.
 const CAKTO_ESTORNADO = new Set(['chargeback', 'refund']);
@@ -748,10 +748,14 @@ function efeitoCakto(event: string, pedido: Record<string, unknown>): EfeitoDeAc
   if (CAKTO_PAGO.has(event)) {
     return {
       tipo: 'pago',
+      pagoEm: pickString(pedido, 'paidAt'),
       vencimento: pickString(pedido, 'due_date') ?? pickString(pedido, 'paidAt'),
     };
   }
-  if (CAKTO_ATRASADO.has(event)) return { tipo: 'atrasado' };
+  if (CAKTO_ATRASADO.has(event)) return {
+    tipo: 'renovacao_pendente',
+    vencimento: pickString(pedido, 'due_date') ?? pickString(pedido, 'createdAt'),
+  };
   if (CAKTO_ESTORNADO.has(event)) return { tipo: 'estornado' };
   if (CAKTO_CANCELADO.has(event)) return { tipo: 'cancelado' };
   return null;
@@ -767,6 +771,7 @@ function idDaAssinatura(pedido: Record<string, unknown>): string | null {
 }
 
 interface CaktoRow {
+  last_cakto_payment_at?: string | null;
   cakto_offer_id?: string;
   billing_period?: string;
   tenant_id: string;
@@ -795,7 +800,7 @@ async function processarPedidoCakto(
       await supabaseSelect<CaktoRow>(c.env, 'billing_subscriptions', {
         ...filtro,
         provider: 'eq.cakto',
-        select: 'tenant_id,cakto_subscription_id,status,access_until,cakto_offer_id,billing_period',
+        select: 'tenant_id,cakto_subscription_id,status,access_until,cakto_offer_id,billing_period,last_cakto_payment_at,grace_until',
         limit: '1',
       })
     )[0];

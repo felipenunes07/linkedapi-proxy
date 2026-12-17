@@ -21,6 +21,7 @@ interface BillingRow {
   cakto_subscription_id?: string | null;
   cakto_order_id?: string | null;
   access_until?: string | null;
+  grace_until?: string | null;
 }
 interface AccountRow {
   id: string;
@@ -360,7 +361,7 @@ describe('POST /hooks/cakto: resolucao do tenant', () => {
     expect(db.billing[0]!.status).toBe('active');
   });
 
-  it.each(['subscription_renewal_refused', 'pix_gerado', 'pix_expirado', 'refund_requested'])(
+  it.each(['pix_gerado', 'pix_expirado', 'refund_requested'])(
     '%s nao muda o acesso (ainda ha tentativa ou pedido em aberto)',
     async (evento) => {
       db.billing[0]!.status = 'active';
@@ -541,6 +542,22 @@ function estado(): Estado {
   };
 }
 
+it('abre cinco dias no primeiro atraso, preserva o prazo na reentrega e limpa ao pagar', async () => {
+  prepara('cakto', { assinatura: 'active', conta: 'active' });
+  const pedido = { subscription: { id: 'csub_1' } };
+  for (const [hora, evento] of [
+    ['2027-01-01T03:00:00Z', 'subscription_renewal_refused'],
+    ['2027-01-02T03:00:00Z', 'subscription_late'],
+  ] as const) {
+    await comRelogio(hora, () => postCakto(eventoCakto(evento, pedido), { ts: Date.parse(hora) / 1000 }));
+    expect(db.billing[0]?.grace_until).toBe('2027-01-06T03:00:00.000Z');
+    expect(db.accounts[0]?.status).toBe('active');
+  }
+  await postCakto(eventoCakto('subscription_late_recovered', pedido));
+  expect(db.billing[0]?.grace_until).toBeNull();
+  expect(db.billing[0]?.status).toBe('active');
+});
+
 describe.each(CASOS)('paridade Asaas x Cakto: $nome', (caso) => {
   it('Asaas', async () => {
     prepara('asaas', caso.antes);
@@ -552,7 +569,7 @@ describe.each(CASOS)('paridade Asaas x Cakto: $nome', (caso) => {
     prepara('cakto', caso.antes);
     const ts = caso.agora ? Math.floor(Date.parse(caso.agora) / 1000) : undefined;
     expect((await comRelogio(caso.agora, () => postCakto(caso.cakto, { ts }))).status).toBe(200);
-    expect(estado()).toEqual(caso.depois);
+    expect(estado()).toEqual(caso.nome.startsWith('atrasado pausa') ? { ...caso.depois, conta: 'active' } : caso.depois);
   });
 });
 

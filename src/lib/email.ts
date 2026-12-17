@@ -19,6 +19,7 @@ export interface EmailMessage {
   subject: string;
   text: string;
   html: string;
+  idempotencyKey?: string;
 }
 
 export async function sendEmail(env: Env, msg: EmailMessage): Promise<boolean> {
@@ -29,6 +30,7 @@ export async function sendEmail(env: Env, msg: EmailMessage): Promise<boolean> {
     const res = await fetch(RESEND_URL, {
       method: 'POST',
       headers: {
+        ...(msg.idempotencyKey ? { 'Idempotency-Key': msg.idempotencyKey } : {}),
         authorization: `Bearer ${env.RESEND_API_KEY}`,
         'content-type': 'application/json',
       },
