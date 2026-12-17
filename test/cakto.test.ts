@@ -837,7 +837,7 @@ it('retorno Cakto mantém o tenant cancelado até aprovar a nova oferta e ignora
   const pedido = { id: 'novo-pedido', callback, subscription: { id: 'nova' }, offer: { id: 'mensal' }, paidAt: '2027-01-15T00:00:00Z' };
   await postCakto(eventoCakto('subscription_created', pedido));
   await postCakto(eventoCakto('purchase_approved', { ...pedido, offer: { id: 'outra' } }));
-  expect(db.billing[0].status).toBe('canceled');
+  expect(db.billing[0]?.status).toBe('canceled');
   await postCakto(eventoCakto('purchase_approved', pedido));
   await postCakto(eventoCakto('subscription_canceled', { callback: 'ref-antiga', subscription: { id: 'antiga' } }));
   expect(db.billing).toHaveLength(1);
