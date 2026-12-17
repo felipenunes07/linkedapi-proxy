@@ -8,6 +8,7 @@ import type { Env } from '../types';
 // deixava a chamada do cliente pendurada sem resposta. Folgado para caber
 // envio e download de anexo; quem passa disso recebe 502 com reason
 // `timeout`, e nada de cota e gasto (o uso so e registrado em resposta ok).
+// `UNIPILE_TIMEOUT_MS` muda o prazo (a suite e2e usa um curto).
 export const UPSTREAM_TIMEOUT_MS = 30_000;
 
 export async function unipileFetch(
@@ -28,7 +29,7 @@ export async function unipileFetch(
   const timer = setTimeout(() => {
     estourou = true;
     prazo.abort();
-  }, UPSTREAM_TIMEOUT_MS);
+  }, Number(env.UNIPILE_TIMEOUT_MS) || UPSTREAM_TIMEOUT_MS);
   try {
     // redirect manual: a origem nao redireciona (medido em 2026-09-22), e
     // seguir um 3xx levaria o master token no header para outro host. Um
