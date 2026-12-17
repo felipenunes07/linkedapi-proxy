@@ -11,7 +11,6 @@
 
 // Exportados: os hooks de evento (fase 2) usam a mesma disciplina de whitelist
 // para projetar payloads externos antes de repassar ao cliente.
-import { cursorParaCliente } from './cursor';
 
 export function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -65,7 +64,7 @@ export interface ChatSummary {
 // outros campos internos; aqui so passa a whitelist abaixo.
 export function sanitizeChatList(raw: unknown): {
   items: ChatSummary[];
-  cursor: string | null;
+  cursorDaOrigem: string | null;
 } {
   const obj = asRecord(raw);
   const rawItems = Array.isArray(obj.items) ? obj.items : [];
@@ -80,6 +79,6 @@ export function sanitizeChatList(raw: unknown): {
       attendee_provider_id: pickString(chat, 'attendee_provider_id'),
     };
   });
-  // O cursor sai sem o account_id que a origem embute nele (ver lib/cursor).
-  return { items, cursor: cursorParaCliente(pickString(obj, 'cursor')) };
+  // O cursor da origem carrega a conta: quem chama lacra antes de devolver.
+  return { items, cursorDaOrigem: pickString(obj, 'cursor') };
 }

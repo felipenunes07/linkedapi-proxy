@@ -39,17 +39,6 @@ function codifica(objeto: Record<string, unknown>): string | null {
   }
 }
 
-// Cursor que vai para o cliente: sem a conta da origem. Se nao der para
-// decodificar, NAO devolve cursor: melhor a paginacao acabar do que vazar um
-// formato que nao sabemos ler.
-export function cursorParaCliente(cursor: string | null): string | null {
-  if (!cursor) return null;
-  const objeto = decodifica(cursor);
-  if (!objeto) return null;
-  delete objeto[CHAVE_CONTA];
-  return codifica(objeto);
-}
-
 // Cursor que vai para a origem: sempre com a conta resolvida no servidor, por
 // cima do que veio do cliente. `null` = cursor invalido, a rota responde 400.
 export function cursorParaOrigem(cursor: string, accountId: string): string | null {

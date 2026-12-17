@@ -181,10 +181,8 @@ describe('sanitizacao das respostas de sucesso (white-label)', () => {
         cursor: expect.any(String),
       },
     });
-    // O que importa no cursor e o conteudo: paginacao preservada, conta fora.
-    const cursorDevolvido = JSON.parse(atob(JSON.parse(text).data.cursor));
-    expect(cursorDevolvido).toEqual({ limit: 2, cursor: { last_id: 'x' } });
-    expect(cursorDevolvido).not.toHaveProperty('account_id');
+    // O cursor sai lacrado: nem a conta nem o formato da origem aparecem.
+    expect(() => JSON.parse(atob(JSON.parse(text).data.cursor))).toThrow();
     expect(text).not.toContain(ACCT);
     expect(text).not.toContain('interno-mb');
   });
@@ -464,5 +462,34 @@ describe('rate limit de messages (limite proprio, alem do de invitations)', () =
     expect(res.status).toBe(429);
     expect(res.headers.get('Retry-After')).toBeTruthy();
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('origem fora do ar ou travada (auditoria 2026-12-17)', () => {
+  it.each([['upstream_unreachable', 'unreachable'], ['upstream_timeout', 'timeout']] as const)(
+    '%s vira 502 upstream_error, nao 500',
+    async (codigo, motivo) => {
+      vi.mocked(listChats).mockRejectedValue(new Error(codigo));
+      const res = await app.request(
+        '/v1/chats',
+        { method: 'GET', headers: { 'X-API-KEY': KEY } },
+        baseEnv(),
+      );
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: 'upstream_error', reason: motivo });
+    },
+  );
+});
+
+describe('GET /v1/chats valida o limit (auditoria 2026-12-17)', () => {
+  it.each(['0', 'abc', '101', '-1'])('limit=%s: 400 invalid_limit, origem intocada', async (v) => {
+    const res = await app.request(
+      `/v1/chats?limit=${v}`,
+      { method: 'GET', headers: { 'X-API-KEY': KEY } },
+      baseEnv(),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_limit', max: 100 });
+    expect(listChats).not.toHaveBeenCalled();
   });
 });

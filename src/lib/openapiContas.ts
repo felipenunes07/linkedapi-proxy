@@ -16,7 +16,8 @@ const EXEMPLO = 'acc_3f9c2b7a1d4e8f6051a2b3c4';
 
 const DESCRICAO_CAMPO =
   'Conta de LinkedIn com que a chamada acontece (`GET /v1/accounts` lista as suas). ' +
-  'Opcional: sem ele, vale a conta da propria chave. De uma conta que nao e sua: `404 account_not_found`.';
+  'Opcional: sem ele, vale a conta da propria chave. De uma conta que nao e sua (ou fora do formato `acc_...`): `404 account_not_found`. ' +
+  'Valor que nao e texto: `400 invalid_account_id`. Informado na query e no corpo com valores diferentes: `400 account_id_conflict`.';
 
 const CAMPO: Objeto = {
   type: 'string',
@@ -153,6 +154,7 @@ const ROTA_CONTAS: Objeto = {
         },
       },
       '401': { $ref: '#/components/responses/Unauthorized' },
+      '500': { $ref: '#/components/responses/InternalError' },
     },
   },
 };

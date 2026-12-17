@@ -56,6 +56,8 @@ interface BillingRow {
   asaas_customer_id?: string | null;
   asaas_subscription_id?: string | null;
   payment_method?: string | null;
+  status?: string | null;
+  access_until?: string | null;
 }
 
 // Tetos de tentativa (janela diaria UTC, mesmos contadores KV do /hooks/connect).
@@ -399,9 +401,11 @@ eventHooks.post('/relation', async (c) => {
 // CHECKOUT_PAID (F2.25): o checkout de cartao foi pago.
 // PAYMENT_CHARGEBACK_REQUESTED (review F2.25): o pagador contestou a cobranca
 // do cartao. Mesma regra do atraso: pausa, nunca deleta.
-// PAYMENT_REFUNDED (2026-12-15, decisao do Felipe, igual ao `refund` da
-// Cakto): o dinheiro voltou, a conta pausa. Estorno PARCIAL nao pausa.
 const BILLING_ACTIVE_EVENTS = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED', 'CHECKOUT_PAID']);
+// PAYMENT_REFUNDED (F2.44): estorno integral pausa como o atraso, salvo quando
+// outra cobranca da mesma assinatura e do mesmo vencimento esta paga (era uma
+// cobranca duplicada). Estorno parcial (PAYMENT_PARTIALLY_REFUNDED) e desconto
+// e nao entra aqui. Igual ao `refund` da Cakto.
 const BILLING_OVERDUE_EVENTS = new Set([
   'PAYMENT_OVERDUE',
   'PAYMENT_CHARGEBACK_REQUESTED',
@@ -479,7 +483,7 @@ eventHooks.post('/billing', async (c) => {
     (
       await supabaseSelect<BillingRow>(c.env, 'billing_subscriptions', {
         ...filtro,
-        select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method',
+        select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method,status,access_until',
         limit: '1',
       })
     )[0];
@@ -512,7 +516,7 @@ eventHooks.post('/billing', async (c) => {
       asaas_customer_id: `eq.${customerId}`,
       payment_method: 'eq.pix_automatic',
       status: 'in.(pending,active,overdue)',
-      select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method,status',
+      select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method,status,access_until',
     });
     if (candidatos.length === 1) {
       sub = candidatos[0];
@@ -612,6 +616,28 @@ eventHooks.post('/billing', async (c) => {
       return c.json({ ok: true, ignored: true });
     }
   }
+  if (event === 'PAYMENT_REFUNDED') {
+    // Duplicada so com prova: o Asaas mostra outra cobranca QUITADA do mesmo
+    // vencimento. Asaas sem resposta ou sem vencimento = pausa (na duvida, o
+    // estorno nao vira mes de graca; o proximo pagamento despausa).
+    const assinatura = subscriptionId ?? sub.asaas_subscription_id ?? undefined;
+    const vencimento =
+      pickString(payment, 'dueDate') ??
+      (paymentId
+        ? ((await getPayment(c.env, paymentId).catch(() => null))?.dueDate ?? null)
+        : null);
+    const cobrancas =
+      assinatura && vencimento
+        ? await listPayments(c.env, { subscription: assinatura }, 50).catch(() => null)
+        : null;
+    const outraPaga = cobrancas?.some(
+      (x) => x.id !== paymentId && x.dueDate === vencimento && STATUS_QUITADOS.has(x.status),
+    );
+    if (outraPaga) {
+      console.error(`billing_refund_duplicate: ${sub.tenant_id}`);
+      return c.json({ ok: true, ignored: true });
+    }
+  }
   if (goesActive && event !== 'CHECKOUT_PAID') {
     // Pagamento que NAO despausa (review F2.27):
     //   - outra cobranca da mesma assinatura VENCIDA com vencimento POSTERIOR
@@ -631,6 +657,12 @@ eventHooks.post('/billing', async (c) => {
       const cobrancas = await listPayments(c.env, { subscription: assinatura }, 50).catch(
         () => null,
       );
+      // Confirmacao reentregue de uma cobranca que ja foi estornada (F2.44):
+      // evento velho, nao despausa.
+      if (paymentId && cobrancas?.some((x) => x.id === paymentId && x.status === 'REFUNDED')) {
+        console.error(`billing_paid_refunded: ${sub.tenant_id}`);
+        return c.json({ ok: true, ignored: true });
+      }
       if (cobrancas?.some((x) => STATUS_CONTESTADOS.has(x.status))) {
         console.error(`billing_chargeback_open: ${sub.tenant_id}`);
         return c.json({ ok: true, ignored: true });
@@ -647,16 +679,19 @@ eventHooks.post('/billing', async (c) => {
     }
   }
   if (cancelada) {
-    await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, { tipo: 'cancelado' });
+    await aplicarEfeitoDeAcesso(c.env, sub, { tipo: 'cancelado' });
     return c.json({ ok: true });
   }
-  if (goesOverdue) {
-    await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, { tipo: 'atrasado' });
-  } else {
-    await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, {
-      tipo: 'pago',
-      vencimento: pickString(payment, 'dueDate') ?? null,
-    });
+  const estornado = event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED';
+  const efeito: EfeitoDeAcesso = estornado
+    ? { tipo: 'estornado' }
+    : goesOverdue
+      ? { tipo: 'atrasado' }
+      : { tipo: 'pago', vencimento: pickString(payment, 'dueDate') ?? null };
+  if (!(await aplicarEfeitoDeAcesso(c.env, sub, efeito))) {
+    return c.json({ ok: true, ignored: true });
+  }
+  if (efeito.tipo === 'pago') {
 
     // F2.16: cliente que pagou por PIX passa a receber os avisos do Asaas. A
     // assinatura Pix nao debita sozinha (o Asaas emite cobranca nova a cada
@@ -702,9 +737,10 @@ eventHooks.post('/billing', async (c) => {
 // ---------------------------------------------------------------------------
 
 const CAKTO_PAGO = new Set(['purchase_approved', 'subscription_renewed', 'subscription_late_recovered']);
+const CAKTO_ATRASADO = new Set(['subscription_late']);
 // Estorno e contestacao: o dinheiro voltou ou esta em disputa. Mesma regra do
-// chargeback do Asaas: pausa, nunca apaga.
-const CAKTO_ATRASADO = new Set(['subscription_late', 'chargeback', 'refund']);
+// PAYMENT_REFUNDED e do chargeback do Asaas: pausa, nunca apaga.
+const CAKTO_ESTORNADO = new Set(['chargeback', 'refund']);
 const CAKTO_CANCELADO = new Set(['subscription_canceled']);
 
 function efeitoCakto(event: string, pedido: Record<string, unknown>): EfeitoDeAcesso | null {
@@ -715,6 +751,7 @@ function efeitoCakto(event: string, pedido: Record<string, unknown>): EfeitoDeAc
     };
   }
   if (CAKTO_ATRASADO.has(event)) return { tipo: 'atrasado' };
+  if (CAKTO_ESTORNADO.has(event)) return { tipo: 'estornado' };
   if (CAKTO_CANCELADO.has(event)) return { tipo: 'cancelado' };
   return null;
 }
@@ -731,6 +768,8 @@ function idDaAssinatura(pedido: Record<string, unknown>): string | null {
 interface CaktoRow {
   tenant_id: string;
   cakto_subscription_id: string | null;
+  status: string | null;
+  access_until: string | null;
 }
 
 async function processarPedidoCakto(
@@ -753,7 +792,7 @@ async function processarPedidoCakto(
       await supabaseSelect<CaktoRow>(c.env, 'billing_subscriptions', {
         ...filtro,
         provider: 'eq.cakto',
-        select: 'tenant_id,cakto_subscription_id',
+        select: 'tenant_id,cakto_subscription_id,status,access_until',
         limit: '1',
       })
     )[0];
@@ -792,7 +831,7 @@ async function processarPedidoCakto(
   }
 
   if (!efeito) return true;
-  await aplicarEfeitoDeAcesso(c.env, sub.tenant_id, efeito);
+  if (!(await aplicarEfeitoDeAcesso(c.env, sub, efeito))) return true;
 
   if (efeito.tipo === 'pago') {
     const metodo = metodoDoPedido(pickString(pedido, 'paymentMethod'));

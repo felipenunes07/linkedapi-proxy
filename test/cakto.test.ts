@@ -399,7 +399,9 @@ type Estado = { assinatura: string; conta: string; acessoAte: string | null };
 
 interface Caso {
   nome: string;
-  antes: { assinatura: string; conta: string };
+  antes: { assinatura: string; conta: string; acessoAte?: string };
+  // Relogio fixo, para os casos em que o efeito grava "agora".
+  agora?: string;
   asaas: unknown;
   cakto: unknown;
   depois: Estado;
@@ -465,6 +467,42 @@ const CASOS: Caso[] = [
     cakto: eventoCakto('subscription_canceled', { subscription: { id: 'csub_1' } }),
     depois: { assinatura: 'canceled', conta: 'active', acessoAte: null },
   },
+  // Regras da auditoria de 2026-12-17 (B2, B11), que valem nos dois gateways.
+  {
+    nome: 'pagamento reentregue depois do cancelamento nao reativa',
+    antes: { assinatura: 'canceled', conta: 'active', acessoAte: ACESSO_PAGO },
+    asaas: { event: 'PAYMENT_CONFIRMED', payment: { subscription: 'sub_1', dueDate: '2027-01-10' } },
+    cakto: eventoCakto('subscription_renewed', {
+      subscription: { id: 'csub_1' },
+      due_date: '2027-01-10',
+    }),
+    depois: { assinatura: 'canceled', conta: 'active', acessoAte: ACESSO_PAGO },
+  },
+  {
+    nome: 'atraso velho depois do cancelamento nao corta o periodo pago',
+    antes: { assinatura: 'canceled', conta: 'active', acessoAte: ACESSO_PAGO },
+    asaas: { event: 'PAYMENT_OVERDUE', payment: { subscription: 'sub_1' } },
+    cakto: eventoCakto('subscription_late', { subscription: { id: 'csub_1' } }),
+    depois: { assinatura: 'canceled', conta: 'active', acessoAte: ACESSO_PAGO },
+  },
+  {
+    nome: 'estorno depois do cancelamento encerra o acesso na hora',
+    antes: { assinatura: 'canceled', conta: 'active', acessoAte: ACESSO_PAGO },
+    agora: '2026-12-20T12:00:00.000Z',
+    asaas: { event: 'PAYMENT_REFUNDED', payment: { subscription: 'sub_1' } },
+    cakto: eventoCakto('refund', { subscription: { id: 'csub_1' } }),
+    depois: { assinatura: 'canceled', conta: 'paused', acessoAte: '2026-12-20T12:00:00.000Z' },
+  },
+  {
+    nome: 'confirmacao velha reentregue nao encurta o acesso',
+    antes: { assinatura: 'active', conta: 'active', acessoAte: '2027-03-12T00:00:00.000Z' },
+    asaas: { event: 'PAYMENT_CONFIRMED', payment: { subscription: 'sub_1', dueDate: VENCIMENTO } },
+    cakto: eventoCakto('subscription_renewed', {
+      subscription: { id: 'csub_1' },
+      due_date: VENCIMENTO,
+    }),
+    depois: { assinatura: 'active', conta: 'active', acessoAte: '2027-03-12T00:00:00.000Z' },
+  },
 ];
 
 function prepara(provedor: 'asaas' | 'cakto', antes: Caso['antes']) {
@@ -481,6 +519,18 @@ function prepara(provedor: 'asaas' | 'cakto', antes: Caso['antes']) {
           cakto_subscription_id: antes.assinatura === 'pending' ? null : 'csub_1',
         },
   ];
+  if (antes.acessoAte) db.billing[0]!.access_until = antes.acessoAte;
+}
+
+async function comRelogio<T>(agora: string | undefined, fn: () => Promise<T>): Promise<T> {
+  if (!agora) return fn();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(agora));
+  try {
+    return await fn();
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 function estado(): Estado {
@@ -494,13 +544,14 @@ function estado(): Estado {
 describe.each(CASOS)('paridade Asaas x Cakto: $nome', (caso) => {
   it('Asaas', async () => {
     prepara('asaas', caso.antes);
-    expect((await postAsaas(caso.asaas)).status).toBe(200);
+    expect((await comRelogio(caso.agora, () => postAsaas(caso.asaas))).status).toBe(200);
     expect(estado()).toEqual(caso.depois);
   });
 
   it('Cakto', async () => {
     prepara('cakto', caso.antes);
-    expect((await postCakto(caso.cakto)).status).toBe(200);
+    const ts = caso.agora ? Math.floor(Date.parse(caso.agora) / 1000) : undefined;
+    expect((await comRelogio(caso.agora, () => postCakto(caso.cakto, { ts }))).status).toBe(200);
     expect(estado()).toEqual(caso.depois);
   });
 });
@@ -604,6 +655,21 @@ describe('provedor de pagamento', () => {
     expect(token.method).toBe('POST');
     expect(String(token.body)).toBe('client_id=cid&client_secret=csecret');
     expect(new Headers(chamadas[1]!.init!.headers).get('authorization')).toBe('Bearer tok');
+  });
+
+  // B9 da auditoria: sem id da assinatura so ha "nada a desligar" quando o
+  // vinculo nunca foi pago. Pago e sem id, quem cancela e o operador.
+  it.each([
+    ['asaas', 'pending', true],
+    ['asaas', 'active', false],
+    ['cakto', 'pending', true],
+    ['cakto', 'active', false],
+  ])('%s sem id da assinatura, vinculo %s: cancelar devolve %s', async (provider, status, esperado) => {
+    const ok = await provedorDoVinculo({ provider }).cancelarRenovacao(baseEnv(), {
+      provider,
+      status,
+    });
+    expect(ok).toBe(esperado);
   });
 
   it('Cakto fora do ar no cancelamento: false (o painel nao marca cancelado)', async () => {

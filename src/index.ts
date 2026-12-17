@@ -9,9 +9,9 @@ import {
   sanitizeInvitationSent,
   sanitizeChatList,
 } from './lib/sanitize';
-import { cursorParaOrigem } from './lib/cursor';
+import { abreCursor, cursorParaOrigem, selaCursor } from './lib/cursor';
 import { motivoDaOrigem } from './lib/erros';
-import { idValido, lerBooleano, lerData, lerEntrada } from './lib/entrada';
+import { idValido, lerBooleano, lerData, lerEntrada, lerLimite } from './lib/entrada';
 import { linkedin, TETO_LEITURAS_CAIXA } from './routes/linkedin';
 import openapi from '../openapi.json';
 import { docsHtml } from './lib/docs';
@@ -37,12 +37,27 @@ import {
 // request: o cliente so escolhe entre as contas do proprio grupo pelo NOSSO
 // account_id (acc_..., F2.42), conferido no authMiddleware.
 
+// Teto do `limit` de GET /v1/chats (o mesmo das outras listas de conversa).
+const MAX_LIMITE_CHATS = 100;
+
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 // Erro nao tratado: resposta no ErrorEnvelope da doc, nunca o texto padrao do
 // Hono. Log SO de name/message (as mensagens internas sao codigos sem segredo:
 // supabase_*_failed:<status> etc.); nunca o objeto/stack cru.
 app.onError((err, c) => {
+  // Origem fora do ar ou travada (lib/unipile): e falha da origem, nao nossa.
+  // Mesmo envelope dos outros erros da origem (auditoria 2026-12-17).
+  if (err.message === 'upstream_unreachable' || err.message === 'upstream_timeout') {
+    console.error(`upstream_failed: ${err.message}`);
+    return c.json(
+      {
+        error: 'upstream_error',
+        reason: err.message === 'upstream_timeout' ? 'timeout' : 'unreachable',
+      },
+      502,
+    );
+  }
   console.error(`unhandled_error: ${err.name}: ${err.message}`);
   return c.json({ error: 'internal_error' }, 500);
 });
@@ -295,23 +310,36 @@ v1.post('/invitations', async (c) => {
 // GET /v1/chats: listar chats do tenant (para obter chat_id). Leitura, sem rate
 // limit. O filtro por account_id e server-side: o tenant so ve os proprios chats.
 // Teto de abuso da caixa de entrada (revisao F2.41): sem cota, mas com corte.
+const ESCOPO_CHATS = 'chats';
+
 v1.get('/chats', tetoDeTentativas('inbox_reads', TETO_LEITURAS_CAIXA), async (c) => {
   const tenant = c.get('tenant');
 
-  // O cursor da origem carrega o account_id DENTRO dele, e a origem obedece a
-  // esse valor antes do que mandamos no query string: sem reescrever, um
-  // cursor forjado leria a conta de outro tenant (achado E2E de 2026-09-13).
-  // Entra sempre com a conta resolvida no servidor; cursor ilegivel nao vira
-  // requisicao.
+  // Cursor lacrado, como nas outras listas (auditoria 2026-12-17, B22): so
+  // abre com a conta da chave e o escopo desta rota; de outra conta, de outra
+  // rota ou adulterado responde 400 sem tocar a origem. O cursor da origem
+  // carrega o account_id dentro e a origem obedece a ele, entao ainda entra
+  // reescrito com a conta resolvida no servidor (achado E2E de 2026-09-13).
   const cursorDoCliente = c.req.query('cursor');
   let cursor: string | undefined;
   if (cursorDoCliente !== undefined) {
-    const reescrito = cursorParaOrigem(cursorDoCliente, tenant.unipileAccountId);
+    const aberto = await abreCursor(
+      c.env.UNIPILE_MASTER_TOKEN,
+      tenant.unipileAccountId,
+      ESCOPO_CHATS,
+      cursorDoCliente,
+    );
+    const reescrito = aberto && cursorParaOrigem(aberto, tenant.unipileAccountId);
     if (!reescrito) {
       return c.json({ error: 'invalid_cursor' }, 400);
     }
     cursor = reescrito;
   }
+
+  // Mesmo teto das outras listas de conversa (auditoria 2026-12-17: `limit=0`
+  // e `limit=abc` iam crus para a origem).
+  const limite = lerLimite(c, MAX_LIMITE_CHATS);
+  if (limite === null) return c.json({ error: 'invalid_limit', max: MAX_LIMITE_CHATS }, 400);
 
   // Filtros opcionais (F2.41): so nao lidas / so lidas, e periodo.
   const unread = lerBooleano(c.req.query('unread'));
@@ -323,7 +351,7 @@ v1.get('/chats', tetoDeTentativas('inbox_reads', TETO_LEITURAS_CAIXA), async (c)
 
   // Repassamos so paginacao e filtros. account_id NUNCA vem do request.
   const res = await listChats(c.env, tenant.unipileAccountId, {
-    limit: c.req.query('limit'),
+    limit: limite === undefined ? undefined : String(limite),
     cursor,
     unread: unread === undefined ? undefined : String(unread),
     before,
@@ -337,7 +365,14 @@ v1.get('/chats', tetoDeTentativas('inbox_reads', TETO_LEITURAS_CAIXA), async (c)
   // Whitelist por item: o objeto de chat da Unipile carrega o account_id da
   // conta-mestra; aqui so passam os campos de ChatSummary (white-label).
   const data = await jsonOuVazio(res);
-  return c.json({ ok: true, data: sanitizeChatList(data) });
+  const { items, cursorDaOrigem } = sanitizeChatList(data);
+  const proximo = await selaCursor(
+    c.env.UNIPILE_MASTER_TOKEN,
+    tenant.unipileAccountId,
+    ESCOPO_CHATS,
+    cursorDaOrigem,
+  );
+  return c.json({ ok: true, data: { items, cursor: proximo } });
 });
 
 // Self-service do tenant (fase 2): rotacao de chave e webhook. Dentro do /v1,

@@ -15,6 +15,7 @@ export type NomeProvedor = 'asaas' | 'cakto';
 // O que o painel e o checkout precisam de um vinculo, seja qual for o gateway.
 export interface VinculoCobranca {
   provider?: string | null;
+  status?: string | null;
   asaas_subscription_id?: string | null;
   asaas_authorization_id?: string | null;
   cakto_subscription_id?: string | null;
@@ -24,7 +25,10 @@ export interface ProvedorPagamento {
   // Pode abrir checkout novo (credencial e configuracao completas).
   vendaConfigurada(env: Env): boolean;
   // Desliga tudo o que cobraria de novo. true so com o gateway confirmando,
-  // ou quando nao ha nada do lado dele para desligar.
+  // ou quando nao ha nada do lado dele para desligar (vinculo `pending`, que
+  // nunca recebeu pagamento). Auditoria 2026-12-17 (B9): vinculo ja pago sem
+  // o id gravado seguiria cobrando com o painel dizendo "cancelada"; ai volta
+  // false e o operador cancela no gateway.
   cancelarRenovacao(env: Env, v: VinculoCobranca): Promise<boolean>;
   // Data 'YYYY-MM-DD' da proxima cobranca, ou null se nao souber.
   proximaCobranca(env: Env, v: VinculoCobranca): Promise<string | null>;
@@ -44,8 +48,10 @@ const asaas: ProvedorPagamento = {
       );
       desligou = desligou || fim;
     }
-    // Sem nada do lado do gateway (pagamento nunca chegou): nada a desligar.
-    return desligou || (!v.asaas_subscription_id && !v.asaas_authorization_id);
+    return (
+      desligou ||
+      (!v.asaas_subscription_id && !v.asaas_authorization_id && v.status === 'pending')
+    );
   },
   async proximaCobranca(env, v) {
     if (!v.asaas_subscription_id) return null;
@@ -57,7 +63,7 @@ const asaas: ProvedorPagamento = {
 const caktoProvedor: ProvedorPagamento = {
   vendaConfigurada: cakto.caktoVendaConfigurada,
   async cancelarRenovacao(env, v) {
-    if (!v.cakto_subscription_id) return true;
+    if (!v.cakto_subscription_id) return v.status === 'pending';
     return cakto.cancelarAssinatura(env, v.cakto_subscription_id).catch(() => false);
   },
   async proximaCobranca(env, v) {

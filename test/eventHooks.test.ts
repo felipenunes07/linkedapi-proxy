@@ -1299,6 +1299,82 @@ describe('POST /hooks/billing, assinatura cancelada (F2.37)', () => {
     expect(ate).toBeLessThan(Date.parse('2026-10-16'));
   });
 
+  // Auditoria 2026-12-17: o update do pagamento era so por tenant, sem olhar
+  // o status. Uma confirmacao reentregue depois do cancelamento devolvia
+  // `active` a uma assinatura que nao existe mais no Asaas, e como nunca
+  // vinha cobranca nova, o acesso nunca acabava.
+  const cancelar = () => {
+    const linha = db.billing.find((b) => b.tenant_id === 'tCan') as Record<string, unknown>;
+    linha.status = 'canceled';
+    linha.access_until = '2026-10-13T00:00:00.000Z';
+    return linha;
+  };
+
+  it('confirmacao reentregue depois do cancelamento nao reativa a assinatura', async () => {
+    const linha = cancelar();
+    const res = await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_CONFIRMED',
+        payment: { id: 'pay_can', subscription: 'sub_can', dueDate: '2026-09-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(res.status).toBe(200);
+    expect(linha.status).toBe('canceled');
+    // O periodo pago nao encolhe nem cresce com evento velho.
+    expect(linha.access_until).toBe('2026-10-13T00:00:00.000Z');
+  });
+
+  it('atraso depois do cancelamento nao corta o periodo ja pago', async () => {
+    const linha = cancelar();
+    const res = await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_OVERDUE',
+        payment: { id: 'pay_can2', subscription: 'sub_can', dueDate: '2026-10-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(res.status).toBe(200);
+    expect(linha.status).toBe('canceled');
+    expect(db.accounts.find((a) => a.tenant_id === 'tCan')?.status).toBe('active');
+  });
+
+  it('estorno depois do cancelamento pausa na hora e continua cancelada', async () => {
+    const linha = cancelar();
+    vi.mocked(listPayments).mockResolvedValue([
+      cobrancaDe('pay_can', 'REFUNDED', 'sub_can', '2026-09-10'),
+    ]);
+    const res = await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_REFUNDED',
+        payment: { id: 'pay_can', subscription: 'sub_can', dueDate: '2026-09-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(res.status).toBe(200);
+    expect(linha.status).toBe('canceled');
+    expect(Date.parse(String(linha.access_until))).toBeLessThanOrEqual(Date.now());
+    expect(db.accounts.find((a) => a.tenant_id === 'tCan')?.status).toBe('paused');
+  });
+
+  it('confirmacao velha reentregue nao faz o periodo pago voltar no tempo', async () => {
+    const linha = db.billing.find((b) => b.tenant_id === 'tCan') as Record<string, unknown>;
+    linha.access_until = '2026-11-12T00:00:00.000Z';
+    await post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_CONFIRMED',
+        payment: { id: 'pay_velho', subscription: 'sub_can', dueDate: '2026-08-10' },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(linha.status).toBe('active');
+    expect(linha.access_until).toBe('2026-11-12T00:00:00.000Z');
+  });
+
   it('evento de assinatura desconhecida nao cria nem toca nada', async () => {
     const res = await post(
       '/hooks/billing',
@@ -1307,5 +1383,96 @@ describe('POST /hooks/billing, assinatura cancelada (F2.37)', () => {
     );
     expect(await res.json()).toEqual({ ok: true, ignored: true });
     expect(db.billing.find((b) => b.tenant_id === 'tCan')?.status).toBe('active');
+  });
+});
+
+describe('POST /hooks/billing, estorno (F2.44)', () => {
+  const estorno = (extra: Record<string, unknown> = {}) =>
+    post(
+      '/hooks/billing',
+      {
+        event: 'PAYMENT_REFUNDED',
+        payment: { id: 'pay_A1', subscription: 'sub_A', dueDate: '2026-12-10', ...extra },
+      },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+
+  it('estorno do mes pago pausa a conta na hora, como o atraso', async () => {
+    vi.mocked(listPayments).mockResolvedValue([
+      cobrancaDe('pay_A1', 'REFUNDED', 'sub_A', '2026-12-10'),
+    ]);
+    const res = await estorno();
+    expect(res.status).toBe(200);
+    expect(db.accounts[0]?.status).toBe('paused');
+    expect(db.billing[0]?.status).toBe('overdue');
+  });
+
+  it('estorno de cobranca duplicada (outra do mesmo vencimento paga) nao muda nada', async () => {
+    vi.mocked(listPayments).mockResolvedValue([
+      cobrancaDe('pay_A1', 'REFUNDED', 'sub_A', '2026-12-10'),
+      cobrancaDe('pay_A2', 'CONFIRMED', 'sub_A', '2026-12-10'),
+    ]);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await estorno();
+    expect(await res.json()).toEqual({ ok: true, ignored: true });
+    expect(db.accounts[0]?.status).toBe('active');
+    expect(db.billing[0]?.status).toBe('active');
+    expect(errSpy.mock.calls.map((c) => String(c[0]))).toContain('billing_refund_duplicate: tA');
+    errSpy.mockRestore();
+  });
+
+  it('paga de OUTRO mes nao salva o estorno deste', async () => {
+    vi.mocked(listPayments).mockResolvedValue([
+      cobrancaDe('pay_A0', 'RECEIVED', 'sub_A', '2026-11-10'),
+      cobrancaDe('pay_A1', 'REFUNDED', 'sub_A', '2026-12-10'),
+    ]);
+    await estorno();
+    expect(db.accounts[0]?.status).toBe('paused');
+  });
+
+  it('Asaas sem resposta: pausa mesmo assim (na duvida, nao serve de graca)', async () => {
+    vi.mocked(listPayments).mockResolvedValue(null);
+    await estorno();
+    expect(db.accounts[0]?.status).toBe('paused');
+    expect(db.billing[0]?.status).toBe('overdue');
+  });
+
+  it('sem vencimento no payload, busca a cobranca no Asaas', async () => {
+    vi.mocked(getPayment).mockResolvedValue({
+      ...cobrancaDe('pay_A1', 'REFUNDED', 'sub_A', '2026-12-10'),
+    } as never);
+    vi.mocked(listPayments).mockResolvedValue([
+      cobrancaDe('pay_A1', 'REFUNDED', 'sub_A', '2026-12-10'),
+      cobrancaDe('pay_A2', 'RECEIVED', 'sub_A', '2026-12-10'),
+    ]);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await estorno({ dueDate: undefined });
+    expect(db.accounts[0]?.status).toBe('active');
+  });
+
+  it('confirmacao reentregue depois do estorno nao despausa', async () => {
+    vi.mocked(listPayments).mockResolvedValue([
+      cobrancaDe('pay_A1', 'REFUNDED', 'sub_A', '2026-12-10'),
+    ]);
+    await estorno();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await post(
+      '/hooks/billing',
+      { event: 'PAYMENT_CONFIRMED', payment: { id: 'pay_A1', subscription: 'sub_A', dueDate: '2026-12-10' } },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(await res.json()).toEqual({ ok: true, ignored: true });
+    expect(db.accounts[0]?.status).toBe('paused');
+    errSpy.mockRestore();
+  });
+
+  it('estorno parcial (desconto) nao pausa', async () => {
+    const res = await post(
+      '/hooks/billing',
+      { event: 'PAYMENT_PARTIALLY_REFUNDED', payment: { id: 'pay_A1', subscription: 'sub_A' } },
+      { 'asaas-access-token': ASAAS_TOKEN },
+    );
+    expect(await res.json()).toEqual({ ok: true, ignored: true });
+    expect(db.accounts[0]?.status).toBe('active');
   });
 });

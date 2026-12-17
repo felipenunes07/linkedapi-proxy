@@ -94,3 +94,181 @@ describe('GET /docs', () => {
     }
   });
 });
+
+describe('exemplos da doc', () => {
+  // O integrador copia o exemplo antes de ler o schema. Resposta de sucesso
+  // sem exemplo deixa ele adivinhando; exemplo com campo que a API nao manda
+  // e promessa quebrada. Confere as duas coisas em toda operacao.
+  type No = Record<string, unknown>;
+  async function carregar() {
+    return (await (await app.request('/openapi.json', {}, env)).json()) as {
+      paths: Record<string, Record<string, No>>;
+      components: { schemas: Record<string, No> };
+    };
+  }
+
+  it('toda resposta de sucesso em JSON tem exemplo', async () => {
+    const spec = await carregar();
+    const sem: string[] = [];
+    for (const [caminho, ops] of Object.entries(spec.paths)) {
+      for (const [metodo, op] of Object.entries(ops)) {
+        const respostas = (op.responses ?? {}) as Record<string, No>;
+        for (const [codigo, r] of Object.entries(respostas)) {
+          const json = (r.content as No | undefined)?.['application/json'] as No | undefined;
+          if (codigo.startsWith('2') && json && json.example === undefined && json.examples === undefined) {
+            sem.push(`${metodo.toUpperCase()} ${caminho}`);
+          }
+        }
+      }
+    }
+    expect(sem).toEqual([]);
+  });
+
+  it('todo campo de exemplo existe no schema da resposta', async () => {
+    const spec = await carregar();
+    const resolver = (s: No): No =>
+      typeof s.$ref === 'string' ? resolver(spec.components.schemas[s.$ref.split('/').pop()!]!) : s;
+    const erros: string[] = [];
+    const conferir = (ex: unknown, schema: No, onde: string) => {
+      const s = resolver(schema);
+      if (Array.isArray(ex) && s.items) {
+        ex.forEach((x, i) => conferir(x, s.items as No, `${onde}[${i}]`));
+      } else if (ex && typeof ex === 'object' && !Array.isArray(ex) && s.properties) {
+        const props = s.properties as Record<string, No>;
+        for (const [k, v] of Object.entries(ex)) {
+          if (!(k in props)) erros.push(`${onde}.${k}`);
+          else conferir(v, props[k]!, `${onde}.${k}`);
+        }
+      }
+    };
+    for (const [caminho, ops] of Object.entries(spec.paths)) {
+      for (const [metodo, op] of Object.entries(ops)) {
+        for (const [codigo, r] of Object.entries((op.responses ?? {}) as Record<string, No>)) {
+          const json = (r.content as No | undefined)?.['application/json'] as No | undefined;
+          if (codigo.startsWith('2') && json?.example !== undefined && json.schema) {
+            conferir(json.example, json.schema as No, `${metodo.toUpperCase()} ${caminho}`);
+          }
+        }
+      }
+    }
+    expect(erros).toEqual([]);
+  });
+});
+
+// Fontes da cadeia do /v1 (auth, conta escolhida, limites, entrada, erros da
+// origem e as rotas). Codigo de erro que uma delas devolve e a doc nao cita
+// deixa o integrador sem saber o que fazer com ele.
+import fonteIndex from '../src/index.ts?raw';
+import fonteAuth from '../src/middleware/auth.ts?raw';
+import fonteRateLimit from '../src/middleware/rateLimit.ts?raw';
+import fonteContas from '../src/lib/contas.ts?raw';
+import fonteTenants from '../src/lib/tenants.ts?raw';
+import fonteEntrada from '../src/lib/entrada.ts?raw';
+import fonteErros from '../src/lib/erros.ts?raw';
+import fonteLinkedin from '../src/routes/linkedin.ts?raw';
+import fonteSelfservice from '../src/routes/selfservice.ts?raw';
+import fonteRotaContas from '../src/routes/contas.ts?raw';
+import {
+  CAMPOS_BUSCA_EMPRESA,
+  CAMPOS_BUSCA_PESSOA,
+  CAMPOS_COMENTARIO,
+  CAMPOS_EMPRESA,
+  CAMPOS_PERFIL,
+  CAMPOS_POST,
+} from '../src/lib/projecoes';
+import { WEBHOOK_EVENTS } from '../src/lib/clientWebhooks';
+
+describe('doc completa', () => {
+  type No = Record<string, unknown>;
+  async function carregar() {
+    return (await (await app.request('/openapi.json', {}, env)).json()) as {
+      info: { description: string };
+      paths: Record<string, Record<string, No>>;
+      components: { schemas: Record<string, No> };
+      webhooks?: Record<string, Record<string, No>>;
+    };
+  }
+
+  // Codigos fora do /v1 que moram nos mesmos arquivos (CORS da landing).
+  const FORA_DO_V1 = new Set(['forbidden_origin']);
+
+  function codigosDoCodigo(): Set<string> {
+    const fontes = [
+      fonteIndex, fonteAuth, fonteRateLimit, fonteContas, fonteTenants,
+      fonteEntrada, fonteErros, fonteLinkedin, fonteSelfservice, fonteRotaContas,
+    ];
+    const codigos = new Set<string>();
+    for (const fonte of fontes) {
+      // `error: 'a'` e as unioes de tipo `error: 'a' | 'b'`.
+      for (const m of fonte.matchAll(/error: *('[a-z_]+'(?: *\| *'[a-z_]+')*)/g)) {
+        for (const c of m[1]!.matchAll(/'([a-z_]+)'/g)) codigos.add(c[1]!);
+      }
+    }
+    // `invalid_${nome}` do id no caminho: um codigo por parametro de rota.
+    for (const r of app.routes) {
+      if (!r.path.startsWith('/v1/')) continue;
+      for (const p of r.path.matchAll(/:([a-z_]+)/g)) codigos.add(`invalid_${p[1]}`);
+    }
+    for (const c of FORA_DO_V1) codigos.delete(c);
+    return codigos;
+  }
+
+  it('todo codigo de erro que o /v1 devolve esta na tabela de erros da introducao', async () => {
+    const spec = await carregar();
+    const codigos = codigosDoCodigo();
+    expect(codigos.size).toBeGreaterThan(50);
+    const faltando = [...codigos].filter((c) => !spec.info.description.includes(`| \`${c}\` |`));
+    expect(faltando).toEqual([]);
+  });
+
+  it('todo campo que a projecao devolve esta no schema da resposta', async () => {
+    const spec = await carregar();
+    const pares: Array<[string, readonly string[]]> = [
+      ['Profile', CAMPOS_PERFIL],
+      ['Company', CAMPOS_EMPRESA],
+      ['Post', CAMPOS_POST],
+      ['Comment', CAMPOS_COMENTARIO],
+      ['SearchResult', [...CAMPOS_BUSCA_PESSOA, ...CAMPOS_BUSCA_EMPRESA]],
+    ];
+    const faltando: string[] = [];
+    for (const [schema, campos] of pares) {
+      const props = (spec.components.schemas[schema]?.properties ?? {}) as No;
+      for (const campo of campos) if (!(campo in props)) faltando.push(`${schema}.${campo}`);
+    }
+    expect(faltando).toEqual([]);
+  });
+
+  it('todo evento de webhook tem payload documentado, com exemplo que bate com o schema', async () => {
+    const spec = await carregar();
+    const webhooks = spec.webhooks ?? {};
+    const problemas: string[] = [];
+    for (const evento of WEBHOOK_EVENTS) {
+      const op = webhooks[evento]?.post;
+      const json = ((op?.requestBody as No | undefined)?.content as No | undefined)?.[
+        'application/json'
+      ] as No | undefined;
+      if (!json?.schema || json.example === undefined) {
+        problemas.push(`${evento}: sem schema ou exemplo`);
+        continue;
+      }
+      const ex = json.example as { type?: string; data?: No };
+      if (ex.type !== evento) problemas.push(`${evento}: exemplo com type ${ex.type}`);
+      const ref = (json.schema as No).$ref as string | undefined;
+      const schema = ref ? spec.components.schemas[ref.split('/').pop()!] : undefined;
+      const data = ((schema?.properties as No | undefined)?.data as No | undefined);
+      const dataRef = data?.$ref as string | undefined;
+      const props = ((dataRef ? spec.components.schemas[dataRef.split('/').pop()!] : data)?.properties ??
+        {}) as No;
+      if (!('account_id' in props)) problemas.push(`${evento}: data sem account_id`);
+      for (const k of Object.keys(ex.data ?? {})) {
+        if (!(k in props)) problemas.push(`${evento}: data.${k} fora do schema`);
+      }
+    }
+    expect(problemas).toEqual([]);
+  });
+
+  it('nenhum texto da doc usa travessao', async () => {
+    const texto = await (await app.request('/openapi.json', {}, env)).text();
+    expect(texto).not.toMatch(/[–—]/);
+  });
+});
