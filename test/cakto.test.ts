@@ -522,7 +522,7 @@ function prepara(provedor: 'asaas' | 'cakto', antes: Caso['antes']) {
   if (antes.acessoAte) db.billing[0]!.access_until = antes.acessoAte;
 }
 
-async function comRelogio<T>(agora: string | undefined, fn: () => Promise<T>): Promise<T> {
+async function comRelogio<T>(agora: string | undefined, fn: () => T | Promise<T>): Promise<T> {
   if (!agora) return fn();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(agora));
