@@ -240,10 +240,11 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Numero maximo de conversas a retornar.",
+            "description": "Numero maximo de conversas a retornar (1 a 100).",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 100
             }
           },
           {
@@ -5435,7 +5436,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Motivo legivel por maquina. Em 429: `too_many_attempts` quando o teto de tentativas do dia (10x o limite) foi atingido. Em 400 e 502: o codigo de erro informado pelo LinkedIn, quando houver."
+            "description": "Motivo legivel por maquina. Em 429: `too_many_attempts` quando o teto de tentativas do dia (10x o limite) foi atingido. Em 400 e 502: o codigo de erro informado pelo LinkedIn, quando houver. Em 502 sem `upstream_status`: `timeout` (o LinkedIn nao respondeu em 30 segundos) ou `unreachable` (sem conexao com o LinkedIn); pode tentar de novo, nada foi contado no limite."
           },
           "max": {
             "type": "integer",

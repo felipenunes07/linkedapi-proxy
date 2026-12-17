@@ -29,6 +29,7 @@ import {
   WEBHOOK_EVENTS,
 } from '../lib/clientWebhooks';
 import { accountIdPublico } from '../lib/contas';
+import { assinaturaValendo } from '../lib/billing';
 import {
   resolvePortalToken,
   exchangeLinkToken,
@@ -140,6 +141,17 @@ async function subscriptionStatus(env: Env, tenantId: string): Promise<string> {
   return rows[0]?.status ?? 'none';
 }
 
+// Reconectar o LinkedIn e gerar a chave valem enquanto a assinatura da
+// direito de uso, inclusive cancelada dentro do periodo pago.
+async function assinaturaDaDireito(env: Env, tenantId: string): Promise<boolean> {
+  const rows = await supabaseSelect<{ status: string; access_until?: string | null }>(
+    env,
+    'billing_subscriptions',
+    { tenant_id: `eq.${tenantId}`, select: 'status,access_until', limit: '1' },
+  );
+  return assinaturaValendo(rows[0]);
+}
+
 function tenantAccounts(env: Env, tenantId: string): Promise<AccountRow[]> {
   return supabaseSelect<AccountRow>(env, 'connected_accounts', {
     tenant_id: `eq.${tenantId}`,
@@ -210,8 +222,12 @@ portal.get('/status', async (c) => {
   if (s instanceof Response) return s;
 
   const hoje = new Date().toISOString().slice(0, 10);
-  const [assinatura, contas, chaves, uso] = await Promise.all([
-    subscriptionStatus(c.env, s.tenantId),
+  const [linhaAssinatura, contas, chaves, uso] = await Promise.all([
+    supabaseSelect<{ status: string; access_until?: string | null }>(
+      c.env,
+      'billing_subscriptions',
+      { tenant_id: `eq.${s.tenantId}`, select: 'status,access_until', limit: '1' },
+    ).then((r) => r[0]),
     tenantAccounts(c.env, s.tenantId),
     supabaseSelect<IdRow>(c.env, 'api_keys', {
       tenant_id: `eq.${s.tenantId}`,
@@ -233,7 +249,13 @@ portal.get('/status', async (c) => {
     data: {
       name: s.tenantName,
       email: s.contactEmail,
-      subscription: assinatura,
+      subscription: linhaAssinatura?.status ?? 'none',
+      // Direito de uso agora: em dia, ou cancelada dentro do periodo pago
+      // (auditoria 2026-12-17). O painel usa isto para liberar a reconexao e
+      // a chave, e a data para dizer ate quando a conta funciona.
+      paid_access: assinaturaValendo(linhaAssinatura),
+      access_until:
+        linhaAssinatura?.status === 'canceled' ? (linhaAssinatura.access_until ?? null) : null,
       linkedin: linkedinState(contas).state,
       has_key: chaves.length > 0,
       limits: s.limits,
@@ -252,7 +274,7 @@ portal.post('/connect', async (c) => {
   const s = await gate(c);
   if (s instanceof Response) return s;
 
-  if ((await subscriptionStatus(c.env, s.tenantId)) !== 'active') {
+  if (!(await assinaturaDaDireito(c.env, s.tenantId))) {
     return c.json({ error: 'payment_required' }, 402);
   }
   const linkedin = linkedinState(await tenantAccounts(c.env, s.tenantId));
@@ -323,7 +345,7 @@ portal.post('/key', async (c) => {
   const s = await gate(c);
   if (s instanceof Response) return s;
 
-  if ((await subscriptionStatus(c.env, s.tenantId)) !== 'active') {
+  if (!(await assinaturaDaDireito(c.env, s.tenantId))) {
     return c.json({ error: 'payment_required' }, 402);
   }
   // Chave sem conta conectada nao autentica (resolveTenant exige a conta):
@@ -818,9 +840,16 @@ portal.post('/cancel', async (c) => {
     ).catch(() => false);
     desligou = desligou || fim;
   }
-  if (!linha.asaas_subscription_id && !linha.asaas_authorization_id) {
-    // Vinculo sem nada do lado do gateway (pagamento nunca chegou): cancelar
-    // aqui basta, nao ha cobranca futura para desligar.
+  if (
+    !linha.asaas_subscription_id &&
+    !linha.asaas_authorization_id &&
+    linha.status === 'pending'
+  ) {
+    // Vinculo sem nada do lado do gateway e sem pagamento: cancelar aqui
+    // basta, nao ha cobranca futura para desligar. So para `pending`
+    // (auditoria 2026-12-17): uma assinatura de cartao ja paga cujo id nao foi
+    // gravado seguiria cobrando todo mes com o painel dizendo "cancelada".
+    // Nesse caso cai no 502 abaixo e o operador cancela no Asaas.
     desligou = true;
   }
   if (!desligou) {

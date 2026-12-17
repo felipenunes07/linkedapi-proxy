@@ -205,13 +205,32 @@ interface CanceladoRow {
   tenant_id: string;
 }
 
+// Parte das contas ATIVAS, nao das assinaturas canceladas (auditoria
+// 2026-12-17): as canceladas so crescem e continuam `canceled` depois de
+// pausadas, entao um lote de 20 delas, sem ordem, ficava preso nos clientes
+// antigos ja encerrados e o cancelado novo nunca era pausado. Contas ativas
+// sao poucas (limitadas pelas vagas), e todas sao conferidas a cada hora.
+const LOTE_TENANTS = 100;
+
 export async function pausarAcessosVencidos(env: Env): Promise<number> {
-  const vencidos = await supabaseSelect<CanceladoRow>(env, 'billing_subscriptions', {
-    status: 'eq.canceled',
-    access_until: `lt.${new Date().toISOString()}`,
+  const ativas = await supabaseSelect<CanceladoRow>(env, 'connected_accounts', {
+    status: 'eq.active',
     select: 'tenant_id',
-    limit: '20',
   });
+  const tenants = [...new Set(ativas.map((a) => a.tenant_id))];
+  const agora = new Date().toISOString();
+  const vencidos: CanceladoRow[] = [];
+  for (let i = 0; i < tenants.length; i += LOTE_TENANTS) {
+    const lote = tenants.slice(i, i + LOTE_TENANTS);
+    vencidos.push(
+      ...(await supabaseSelect<CanceladoRow>(env, 'billing_subscriptions', {
+        tenant_id: `in.(${lote.join(',')})`,
+        status: 'eq.canceled',
+        access_until: `lt.${agora}`,
+        select: 'tenant_id',
+      })),
+    );
+  }
 
   let pausados = 0;
   for (const linha of vencidos) {

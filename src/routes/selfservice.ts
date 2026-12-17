@@ -123,5 +123,5 @@ selfservice.get('/webhook', async (c) => {
 selfservice.delete('/webhook', async (c) => {
   const tenant = c.get('tenant');
   await deleteLegacy(c.env, tenant.tenantId);
-  return c.json({ ok: true, data: { configured: false } });
+  return c.json({ ok: true, data: { url: null, configured: false } });
 });

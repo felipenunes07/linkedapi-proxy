@@ -11,7 +11,7 @@ import {
 } from './lib/sanitize';
 import { cursorParaOrigem } from './lib/cursor';
 import { motivoDaOrigem } from './lib/erros';
-import { idValido, lerBooleano, lerData, lerEntrada } from './lib/entrada';
+import { idValido, lerBooleano, lerData, lerEntrada, lerLimite } from './lib/entrada';
 import { linkedin, TETO_LEITURAS_CAIXA } from './routes/linkedin';
 import openapi from '../openapi.json';
 import { docsHtml } from './lib/docs';
@@ -37,12 +37,27 @@ import {
 // request: o cliente so escolhe entre as contas do proprio grupo pelo NOSSO
 // account_id (acc_..., F2.42), conferido no authMiddleware.
 
+// Teto do `limit` de GET /v1/chats (o mesmo das outras listas de conversa).
+const MAX_LIMITE_CHATS = 100;
+
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 // Erro nao tratado: resposta no ErrorEnvelope da doc, nunca o texto padrao do
 // Hono. Log SO de name/message (as mensagens internas sao codigos sem segredo:
 // supabase_*_failed:<status> etc.); nunca o objeto/stack cru.
 app.onError((err, c) => {
+  // Origem fora do ar ou travada (lib/unipile): e falha da origem, nao nossa.
+  // Mesmo envelope dos outros erros da origem (auditoria 2026-12-17).
+  if (err.message === 'upstream_unreachable' || err.message === 'upstream_timeout') {
+    console.error(`upstream_failed: ${err.message}`);
+    return c.json(
+      {
+        error: 'upstream_error',
+        reason: err.message === 'upstream_timeout' ? 'timeout' : 'unreachable',
+      },
+      502,
+    );
+  }
   console.error(`unhandled_error: ${err.name}: ${err.message}`);
   return c.json({ error: 'internal_error' }, 500);
 });
@@ -313,6 +328,11 @@ v1.get('/chats', tetoDeTentativas('inbox_reads', TETO_LEITURAS_CAIXA), async (c)
     cursor = reescrito;
   }
 
+  // Mesmo teto das outras listas de conversa (auditoria 2026-12-17: `limit=0`
+  // e `limit=abc` iam crus para a origem).
+  const limite = lerLimite(c, MAX_LIMITE_CHATS);
+  if (limite === null) return c.json({ error: 'invalid_limit', max: MAX_LIMITE_CHATS }, 400);
+
   // Filtros opcionais (F2.41): so nao lidas / so lidas, e periodo.
   const unread = lerBooleano(c.req.query('unread'));
   if (unread === null) return c.json({ error: 'invalid_unread' }, 400);
@@ -323,7 +343,7 @@ v1.get('/chats', tetoDeTentativas('inbox_reads', TETO_LEITURAS_CAIXA), async (c)
 
   // Repassamos so paginacao e filtros. account_id NUNCA vem do request.
   const res = await listChats(c.env, tenant.unipileAccountId, {
-    limit: c.req.query('limit'),
+    limit: limite === undefined ? undefined : String(limite),
     cursor,
     unread: unread === undefined ? undefined : String(unread),
     before,

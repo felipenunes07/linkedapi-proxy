@@ -240,6 +240,8 @@ describe('/v1/webhook (configuracao do webhook do tenant)', () => {
     db.webhooks = [webhookDeA('https://cliente.example.com/hook', 'lk_whsec_x')];
     const res = await req('DELETE', '/v1/webhook', KEY_A);
     expect(res.status).toBe(200);
+    // Mesma forma do GET (auditoria 2026-12-17: faltava `url`).
+    expect(await res.json()).toEqual({ ok: true, data: { url: null, configured: false } });
     expect(db.webhooks).toEqual([]);
   });
 });

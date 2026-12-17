@@ -55,6 +55,8 @@ interface BillingRow {
   asaas_customer_id?: string | null;
   asaas_subscription_id?: string | null;
   payment_method?: string | null;
+  status?: string | null;
+  access_until?: string | null;
 }
 
 // Tetos de tentativa (janela diaria UTC, mesmos contadores KV do /hooks/connect).
@@ -485,7 +487,7 @@ eventHooks.post('/billing', async (c) => {
     (
       await supabaseSelect<BillingRow>(c.env, 'billing_subscriptions', {
         ...filtro,
-        select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method',
+        select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method,status,access_until',
         limit: '1',
       })
     )[0];
@@ -518,7 +520,7 @@ eventHooks.post('/billing', async (c) => {
       asaas_customer_id: `eq.${customerId}`,
       payment_method: 'eq.pix_automatic',
       status: 'in.(pending,active,overdue)',
-      select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method,status',
+      select: 'tenant_id,asaas_customer_id,asaas_subscription_id,payment_method,status,access_until',
     });
     if (candidatos.length === 1) {
       sub = candidatos[0];
@@ -693,13 +695,40 @@ eventHooks.post('/billing', async (c) => {
     return c.json({ ok: true });
   }
 
+  // Assinatura ja cancelada (auditoria 2026-12-17). Ela nao existe mais no
+  // Asaas, entao nao vem cobranca nova que corrija um status errado: um
+  // pagamento reentregue que a devolvesse a `active` dava acesso para sempre,
+  // e um atraso velho cortava o periodo que o cliente ja pagou. Fica
+  // `canceled`; so o estorno e a contestacao encerram o acesso na hora.
+  if (sub.status === 'canceled') {
+    if (event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED') {
+      await supabaseUpdate(
+        c.env,
+        'billing_subscriptions',
+        { tenant_id: `eq.${sub.tenant_id}` },
+        { access_until: new Date().toISOString(), updated_at: new Date().toISOString() },
+      );
+      await supabaseUpdate(
+        c.env,
+        'connected_accounts',
+        { tenant_id: `eq.${sub.tenant_id}`, status: 'eq.active' },
+        { status: 'paused' },
+      );
+      return c.json({ ok: true });
+    }
+    console.error(`billing_event_after_cancel: ${sub.tenant_id}`);
+    return c.json({ ok: true, ignored: true });
+  }
+
   // Ate quando a conta serve: vencimento da cobranca paga (ou hoje) mais um
   // ciclo com folga. E o que sustenta o "cancelou, usa ate o fim do mes pago".
-  const acessoAte = goesActive
-    ? new Date(
-        (Date.parse(pickString(payment, 'dueDate') ?? '') || Date.now()) + CICLO_COM_FOLGA_MS,
-      ).toISOString()
+  // Nunca volta no tempo: confirmacao velha reentregue nao encurta o periodo.
+  const novoAte = goesActive
+    ? (Date.parse(pickString(payment, 'dueDate') ?? '') || Date.now()) + CICLO_COM_FOLGA_MS
     : null;
+  const atualAte = Date.parse(sub.access_until ?? '') || 0;
+  const acessoAte =
+    novoAte !== null && novoAte > atualAte ? new Date(novoAte).toISOString() : null;
 
   await supabaseUpdate(
     c.env,

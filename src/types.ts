@@ -7,6 +7,8 @@ export interface Env {
   // Segredos (Worker secrets / .dev.vars) - nunca expor ao cliente
   UNIPILE_DSN: string;
   UNIPILE_MASTER_TOKEN: string;
+  // Prazo da origem em ms (opcional; padrao em lib/unipile.ts).
+  UNIPILE_TIMEOUT_MS?: string;
   // Supabase: a service role key contorna a RLS; vive so no servidor.
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
