@@ -10,6 +10,7 @@ import { emailValido } from '../lib/documento';
 import { emailConfigured } from '../lib/email';
 import { updateCustomerEmail } from '../lib/asaas';
 import { provedorDoVinculo } from '../lib/pagamentos';
+import { ofertaParaRetorno, iniciarRetorno } from '../lib/retornoCakto';
 import { isValidWebhookUrl } from './selfservice';
 import {
   createWebhook,
@@ -796,6 +797,7 @@ portal.get('/subscription', async (c) => {
       method: linha.payment_method ? (METODO_LEGIVEL[linha.payment_method] ?? null) : null,
       next_charge: proxima,
       access_until: linha.access_until,
+      can_reactivate: !!ofertaParaRetorno(c.env, linha),
       can_cancel: linha.status === 'active' || linha.status === 'overdue',
     },
   });
@@ -956,4 +958,15 @@ portal.post('/login', async (c) => {
     fireAndForget(c, () => enviarLinkDeAcesso(c.env, normalizado));
   }
   return c.json({ ok: true });
+});
+
+portal.post('/reactivate', async (c) => {
+  const sessao = await gate(c);
+  if (sessao instanceof Response) return sessao;
+  const [linha] = await assinaturaDoTenant(c.env, sessao.tenantId);
+  const oferta = linha && ofertaParaRetorno(c.env, linha);
+  if (!oferta) return c.json({ error: 'reactivation_unavailable' }, 409);
+  const url = await iniciarRetorno(c.env, sessao.tenantId, oferta);
+  if (!url) return c.json({ error: 'reactivation_unavailable' }, 409);
+  return c.json({ ok: true, data: { checkout_url: url } });
 });

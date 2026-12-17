@@ -805,3 +805,25 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     expect(db.billing).toHaveLength(0);
   });
 });
+
+it('retorno Cakto mantém o tenant cancelado até aprovar a nova oferta e ignora a assinatura antiga', async () => {
+  const env = baseEnv({ PAYMENT_PROVIDER: 'cakto' });
+  const { iniciarRetorno } = await import('../src/lib/retornoCakto');
+  db.tenants.t1 = {};
+  db.billing.push({ tenant_id: 't1', status: 'canceled', provider: 'cakto', cakto_subscription_id: 'antiga', cakto_ref: 'ref-antiga' });
+  db.accounts.push({ tenant_id: 't1', id: 'linkedin-original', status: 'paused' });
+  expect((await app.request('/portal/reactivate', { method: 'POST' }, env)).status).toBe(401);
+  const oferta = { id: 'mensal', preco: 67 };
+  const url = await iniciarRetorno(env, 't1', oferta);
+  expect(await iniciarRetorno(env, 't1', oferta)).toBe(url);
+  const callback = new URL(url!).searchParams.get('callback');
+  const pedido = { id: 'novo-pedido', callback, subscription: { id: 'nova' }, offer: { id: 'mensal' }, paidAt: '2027-01-15T00:00:00Z' };
+  await postCakto(eventoCakto('subscription_created', pedido));
+  await postCakto(eventoCakto('purchase_approved', { ...pedido, offer: { id: 'outra' } }));
+  expect(db.billing[0].status).toBe('canceled');
+  await postCakto(eventoCakto('purchase_approved', pedido));
+  await postCakto(eventoCakto('subscription_canceled', { callback: 'ref-antiga', subscription: { id: 'antiga' } }));
+  expect(db.billing).toHaveLength(1);
+  expect(db.billing[0]).toMatchObject({ tenant_id: 't1', status: 'active', cakto_subscription_id: 'nova' });
+  expect(db.accounts).toEqual([{ tenant_id: 't1', id: 'linkedin-original', status: 'active' }]);
+});

@@ -17,6 +17,7 @@ import {
   STATUS_QUITADOS,
 } from '../lib/asaas';
 import { aplicarEfeitoDeAcesso, statusAoReativar, type EfeitoDeAcesso } from '../lib/billing';
+import { confirmarRetorno } from '../lib/retornoCakto';
 import { assinaturaValida, metodoDoPedido } from '../lib/cakto';
 import { fireAndForget } from '../lib/async';
 import { attemptKey, bumpAttempts } from '../lib/throttle';
@@ -800,6 +801,13 @@ async function processarPedidoCakto(
     )[0];
   let sub: CaktoRow | undefined;
   if (callback) sub = await buscar({ cakto_ref: `eq.${callback}` });
+  if (!sub && callback && assinatura && event === 'purchase_approved') {
+    const oferta = pickString(asRecord(pedido.offer), 'id');
+    const pedidoId = pickString(pedido, 'id');
+    if (oferta && pedidoId && await confirmarRetorno(c.env, callback, assinatura, oferta, pedidoId)) {
+      sub = await buscar({ cakto_ref: `eq.${callback}` });
+    }
+  }
   if (!sub && assinatura) sub = await buscar({ cakto_subscription_id: `eq.${assinatura}` });
   if (!sub) {
     console.error('cakto_unknown_order');
