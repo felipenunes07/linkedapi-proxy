@@ -209,7 +209,18 @@ function enderecos(env: Env): { painel: string; site: string } {
   }
 }
 
+// Os comentarios do CSS e do script inline ficam no codigo-fonte, nao no HTML
+// servido: sao notas internas (medidas da referencia, por que escondemos os
+// botoes do Scalar) que o cliente veria no "exibir codigo-fonte".
+function semComentarios(html: string): string {
+  return html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/[^\n]*\n/gm, '');
+}
+
 export function docsHtml(env: Env): string {
+  return semComentarios(paginaDaDoc(env));
+}
+
+function paginaDaDoc(env: Env): string {
   const { painel, site } = enderecos(env);
   return `<!doctype html>
 <html lang="pt-BR">
@@ -227,7 +238,7 @@ export function docsHtml(env: Env): string {
       <div class="doc-linha">
         <a class="doc-marca" href="${site}">${LOGO}linkedin api</a>
         <button type="button" class="doc-busca" id="docBusca">
-          ${ICONE_BUSCA}<span>Buscar na documentacao</span><kbd>CTRL K</kbd>
+          ${ICONE_BUSCA}<span>Buscar na documentação</span><kbd>CTRL K</kbd>
         </button>
         <nav class="doc-links">
           <a href="${painel}">Meu painel</a>
@@ -238,7 +249,7 @@ export function docsHtml(env: Env): string {
       </div>
       <nav class="doc-abas">
         <span class="doc-versao">v1.0.0</span>
-        <span class="doc-aba on">${ICONE_CODIGO}Referencia da API</span>
+        <span class="doc-aba on">${ICONE_CODIGO}Referência da API</span>
         <a class="doc-aba" href="${painel}">${ICONE_PAINEL}Meu painel</a>
       </nav>
     </header>

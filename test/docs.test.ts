@@ -84,6 +84,18 @@ describe('doc publica: nome, servidor e texto', () => {
     expect(html).toContain('<title>LinkedIn API');
   });
 
+  // openapiContas troca a frase "a conta e determinada pela chave" pela
+  // secao de varias contas. Se o texto da spec mudar e a troca falhar, a doc
+  // volta a dizer que o cliente nao pode escolher a conta, sem erro nenhum.
+  it('a introducao fala de varias contas, nao de conta fixa pela chave', async () => {
+    const spec = (await (await app.request('/openapi.json', {}, env)).json()) as {
+      info: { description: string };
+    };
+    expect(spec.info.description).toContain('## Várias contas com uma chave');
+    expect(spec.info.description).not.toMatch(/determinada pela chave/);
+    expect(spec.info.description).toContain('| `account_not_found` |');
+  });
+
   it('so o servidor de producao aparece para o cliente', async () => {
     const spec = (await (await app.request('/openapi.json', {}, env)).json()) as {
       servers: Array<{ url: string }>;
@@ -144,6 +156,14 @@ describe('GET /docs', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
     const html = await res.text();
     expect(html).toContain('data-url="/openapi.json"');
+  });
+
+  it('nao serve os comentarios internos do CSS e do script', async () => {
+    const html = await (await app.request('/docs', {}, env)).text();
+    expect(html).not.toMatch(/\/\*/);
+    expect(html).not.toMatch(/^[ \t]*\/\//m);
+    expect(html).toContain('function aplicarTema');
+    expect(html).toContain('--scalar-background-3');
   });
 
   it('nao vaza termos de infra/segredo', async () => {

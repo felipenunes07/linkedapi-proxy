@@ -16,8 +16,8 @@ const EXEMPLO = 'acc_3f9c2b7a1d4e8f6051a2b3c4';
 
 const DESCRICAO_CAMPO =
   'Conta de LinkedIn com que a chamada acontece (`GET /v1/accounts` lista as suas). ' +
-  'Opcional: sem ele, vale a conta da propria chave. De uma conta que nao e sua (ou fora do formato `acc_...`): `404 account_not_found`. ' +
-  'Valor que nao e texto: `400 invalid_account_id`. Informado na query e no corpo com valores diferentes: `400 account_id_conflict`.';
+  'Opcional: sem ele, vale a conta da própria chave. De uma conta que não é sua (ou fora do formato `acc_...`): `404 account_not_found`. ' +
+  'Valor que não é texto: `400 invalid_account_id`. Informado na query e no corpo com valores diferentes: `400 account_id_conflict`.';
 
 const CAMPO: Objeto = {
   type: 'string',
@@ -27,25 +27,25 @@ const CAMPO: Objeto = {
 };
 
 const SECAO = [
-  '## Varias contas com uma chave',
+  '## Várias contas com uma chave',
   '',
-  'Se voce tem mais de uma conta de LinkedIn no painel, uma chave so atende todas. ' +
+  'Se você tem mais de uma conta de LinkedIn no painel, uma chave só atende todas. ' +
     'Cada conta tem um `account_id` (ex.: `' + EXEMPLO + '`), que aparece no painel e em `GET /v1/accounts`. ' +
-    'Passe o `account_id` em qualquer chamada para escolher com qual conta a acao acontece: ' +
-    'no corpo (JSON ou multipart) das chamadas que tem corpo, ou na query string nas demais. ' +
-    'Sem `account_id`, a chamada usa a conta da propria chave.',
+    'Passe o `account_id` em qualquer chamada para escolher com qual conta a ação acontece: ' +
+    'no corpo (JSON ou multipart) das chamadas que têm corpo, ou na query string nas demais. ' +
+    'Sem `account_id`, a chamada usa a conta da própria chave.',
   '',
   '```bash',
   'curl "https://api.playbooklab.com.br/v1/chats?account_id=' + EXEMPLO + '" -H "X-API-KEY: lk_live_..."',
   '',
   'curl https://api.playbooklab.com.br/v1/messages -H "X-API-KEY: lk_live_..." \\',
   '  -H "content-type: application/json" \\',
-  '  -d \'{"account_id": "' + EXEMPLO + '", "chat_id": "abc123", "text": "Ola!"}\'',
+  '  -d \'{"account_id": "' + EXEMPLO + '", "chat_id": "abc123", "text": "Olá!"}\'',
   '```',
   '',
-  'Limite diario e webhook sao de cada conta: configure o webhook de cada uma passando o `account_id` ' +
+  'Limite diário e webhook são de cada conta: configure o webhook de cada uma passando o `account_id` ' +
     '(pode ser a mesma URL). Todo evento traz a conta de origem em `data.account_id`. ' +
-    'O `account_id` nao muda quando voce reconecta o LinkedIn.',
+    'O `account_id` não muda quando você reconecta o LinkedIn.',
   '',
 ].join('\n');
 
@@ -98,16 +98,16 @@ function naQuery(op: Objeto): void {
 
 function introducao(descricao: string): string {
   let d = descricao.replace(
-    /a conta usada em cada chamada e determinada pela chave[^.]*\./,
-    'sem mais nada, a chamada age pela conta dessa chave. Tem mais de uma conta? Veja **Varias contas com uma chave**, abaixo.',
+    /a conta usada em cada chamada [eé] determinada pela chave[^.]*\./,
+    'sem mais nada, a chamada age pela conta dessa chave. Tem mais de uma conta? Veja **Várias contas com uma chave**, abaixo.',
   );
   if (!d.includes('| `account_not_found` |')) {
     d = d.replace(
       /(\| `not_found` \|[^\n]*\n)/,
-      '$1| `account_not_found` | o `account_id` informado nao e de uma conta sua |\n',
+      '$1| `account_not_found` | o `account_id` informado não é de uma conta sua |\n',
     );
   }
-  if (!d.includes('## Varias contas com uma chave')) {
+  if (!d.includes('## Várias contas com uma chave')) {
     const ancora = d.indexOf('## Primeira chamada');
     d = ancora >= 0 ? `${d.slice(0, ancora)}${SECAO}\n${d.slice(ancora)}` : `${d}\n\n${SECAO}`;
   }
@@ -119,9 +119,9 @@ const ROTA_CONTAS: Objeto = {
     tags: ['Contas'],
     summary: 'Listar suas contas',
     description:
-      'Lista as contas de LinkedIn que a sua chave alcanca, com o `account_id` de cada uma. ' +
+      'Lista as contas de LinkedIn que a sua chave alcança, com o `account_id` de cada uma. ' +
       'Passe esse `account_id` em qualquer outra chamada para escolher a conta. ' +
-      'Funciona mesmo com a conta da chave desconectada, para voce ver o estado de todas.',
+      'Funciona mesmo com a conta da chave desconectada, para você ver o estado de todas.',
     operationId: 'listAccounts',
     responses: {
       '200': {
@@ -169,12 +169,12 @@ const SCHEMAS: Objeto = {
         type: 'string',
         enum: ['active', 'paused', 'disconnected', 'none'],
         description:
-          '`active` pronta para uso; `paused` pagamento em atraso; `disconnected` a sessao caiu e precisa reconectar; `none` ainda nao conectou.',
+          '`active` pronta para uso; `paused` pagamento em atraso; `disconnected` a sessão caiu e precisa reconectar; `none` ainda não conectou.',
       },
       connected_at: { type: 'string', format: 'date-time', nullable: true },
       is_key_account: {
         type: 'boolean',
-        description: 'A conta da chave usada nesta chamada (a que vale quando nao se passa `account_id`).',
+        description: 'A conta da chave usada nesta chamada (a que vale quando não se passa `account_id`).',
       },
     },
   },
@@ -193,7 +193,7 @@ const SCHEMAS: Objeto = {
 };
 
 const RESPOSTA_404: Objeto = {
-  description: 'O `account_id` informado nao e de uma conta sua.',
+  description: 'O `account_id` informado não é de uma conta sua.',
   content: {
     'application/json': {
       schema: { $ref: '#/components/schemas/ErrorEnvelope' },

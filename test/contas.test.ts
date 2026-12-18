@@ -445,7 +445,7 @@ describe('documentacao do account_id', () => {
   it('documenta GET /v1/accounts e a secao da introducao', async () => {
     const s = await spec();
     expect(s.paths['/v1/accounts']?.get).toBeTruthy();
-    expect(s.info.description).toContain('## Varias contas com uma chave');
+    expect(s.info.description).toContain('## Várias contas com uma chave');
     expect(s.info.description).toContain('`account_not_found`');
     expect(s.info.description).not.toContain('nao precisa (nem pode)');
   });

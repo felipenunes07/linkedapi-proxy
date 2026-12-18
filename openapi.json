@@ -3,7 +3,7 @@
   "info": {
     "title": "LinkedIn API",
     "version": "1.0.0",
-    "description": "Automatize o seu LinkedIn a partir do seu sistema, com uma chave sua e sem instalar nada: busque pessoas e empresas, leia perfis, envie convites e mensagens (com anexo e InMail), acompanhe conversas, responda convites e publique, comente e reaja no feed.\n\n## Autenticacao\n\nToda chamada leva a sua chave no header `X-API-KEY`. A chave nasce no painel, aparece uma unica vez e vale para a conta de LinkedIn daquele painel: a conta usada em cada chamada e determinada pela chave, voce nao precisa (nem pode) informa-la no request.\n\n```bash\ncurl https://api.playbooklab.com.br/v1/chats -H \"X-API-KEY: lk_live_...\"\n```\n\n## Primeira chamada\n\nComece por `GET /v1/chats`: ela lista suas conversas e e de onde sai o `chat_id` que voce usa para enviar mensagem. Ler a caixa de entrada nao consome limite diario.\n\n## Respostas e erros\n\nSucesso vem sempre no envelope `{ \"ok\": true, \"data\": ... }` (o download de anexo e a excecao: devolve o arquivo). Erro vem como `{ \"error\": \"<codigo>\" }`, com campos extras conforme o caso (`reason`, `max`, `max_bytes`, `filter`, `upstream_status`; em 429, `action`, `limit` e `retry_after`). Todos os codigos:\n\n| Codigo | Status e o que aconteceu |\n| --- | --- |\n| **Autenticacao e conta** | |\n| `missing_api_key` | **401** o header `X-API-KEY` nao veio |\n| `invalid_api_key` | **401** chave errada ou revogada |\n| `account_paused` | **402** pagamento em atraso: a conta volta com o pagamento |\n| `account_disconnected` | **409** a sessao do LinkedIn caiu: reconecte pelo painel (ou pelo `reconnect_url` do evento `account.disconnected`) |\n| `linkedin_not_connected` | **409** a conta do painel ainda nao conectou o LinkedIn |\n| `invalid_account_id` | **400** o `account_id` nao e texto |\n| `account_id_conflict` | **400** `account_id` em mais de um lugar (query, corpo) com valores diferentes |\n| `account_not_found` | **404** o `account_id` informado nao e de uma conta sua |\n| **Limites** | |\n| `rate_limited` | **429** limite diario atingido (veja abaixo); com `reason: too_many_attempts`, o teto de tentativas do dia |\n| `rate_limit_unavailable` | **500** controle de limites fora do ar: a chamada e recusada antes de tocar o LinkedIn; tente de novo |\n| **Corpo da requisicao** | |\n| `invalid_json` | **400** JSON malformado, ou corpo que nao e um objeto |\n| `invalid_body` | **400** multipart ilegivel |\n| `invalid_attachment_field` | **400** arquivo enviado em campo que nao e `attachments` |\n| `too_many_attachments` | **400** mais de 5 anexos (traz `max`) |\n| `attachments_too_large` | **413** anexos acima de 15 MB somados (traz `max_bytes`) |\n| `body_too_large` | **413** JSON acima de 1 MB (traz `max_bytes`) |\n| **Paginacao e filtros de lista** | |\n| `invalid_limit` | **400** `limit` fora da faixa da rota (traz `max`) |\n| `invalid_cursor` | **400** cursor adulterado, de outra rota ou de outra conta |\n| `invalid_unread` | **400** `unread` diferente de `true`/`false` |\n| `invalid_before` | **400** `before` nao e data ISO 8601 |\n| `invalid_after` | **400** `after` nao e data ISO 8601 |\n| `invalid_sender_id` | **400** `sender_id` invalido |\n| `invalid_sort_by` | **400** `sort_by` fora da lista |\n| `invalid_filter` | **400** `filter` acima de 200 caracteres |\n| **Ids no caminho (ate 512 caracteres, sem espaco)** | |\n| `invalid_identifier` | **400** `identifier` invalido |\n| `invalid_chat_id` | **400** `chat_id` invalido |\n| `invalid_message_id` | **400** `message_id` invalido |\n| `invalid_attachment_id` | **400** `attachment_id` invalido |\n| `invalid_post_id` | **400** `post_id` invalido |\n| `invalid_invitation_id` | **400** `invitation_id` invalido (no caminho ou no corpo de `POST /v1/chats`) |\n| **Campos** | |\n| `missing_chat_id` | **400** `chat_id` ausente |\n| `missing_provider_id` | **400** `provider_id` ausente ou invalido |\n| `missing_text` | **400** `text` ausente ou vazio (em `PATCH /v1/messages/{message_id}`, posts e comentarios, tambem acima do teto) |\n| `invalid_text` | **400** `text` acima de 8000 caracteres (mensagem e conversa nova) |\n| `invalid_message` | **400** `message` do convite nao e texto |\n| `invalid_inmail` | **400** `inmail` diferente de `true`/`false` |\n| `invalid_subject` | **400** `subject` vazio ou acima de 200 caracteres |\n| `invalid_topic` | **400** `topic` fora da lista |\n| `missing_read` | **400** `read` ausente ou nao booleano |\n| `missing_reaction` | **400** `reaction` ausente ou acima de 16 caracteres |\n| `invalid_reaction_type` | **400** `reaction_type` fora da lista |\n| `invalid_comment_id` | **400** `comment_id` invalido |\n| `invalid_as_organization` | **400** `as_organization` invalido |\n| `invalid_external_link` | **400** `external_link` nao e URL http(s) de ate 2048 caracteres |\n| `missing_endorsement_id` | **400** `endorsement_id` ausente ou nao numerico |\n| `invalid_action` | **400** `action` diferente de `accept`/`decline` |\n| `missing_shared_secret` | **400** `shared_secret` ausente ou acima de 1024 caracteres |\n| `invalid_sections` | **400** `sections` com secao fora da lista |\n| `invalid_notify` | **400** `notify` diferente de `true`/`false` |\n| `invalid_url` | **400** URL de webhook que nao e https publica |\n| **Busca** | |\n| `invalid_category` | **400** `category` ausente ou fora de `people`, `companies`, `posts` |\n| `unknown_filter` | **400** filtro que a categoria nao aceita (traz `filter`) |\n| `invalid_search_url` | **400** `url` que nao e uma busca https de linkedin.com (pessoas, empresas ou posts), ou acima de 2048 caracteres |\n| `invalid_type` | **400** `type` fora da lista de `GET /v1/search/parameters` |\n| `invalid_keywords` | **400** `keywords` acima de 200 caracteres |\n| **Recursos e LinkedIn** | |\n| `not_found` | **404** o recurso nao existe ou nao e desta conta (as duas situacoes respondem igual), ou a rota nao existe |\n| `invalid_request` | **400** o LinkedIn recusou o que foi enviado (ex.: id de filtro invalido); `reason` traz o motivo quando houver |\n| `upstream_error` | **502** o LinkedIn falhou ou recusou a operacao; traz `upstream_status` e, quando houver, `reason` |\n| `internal_error` | **500** falha do nosso lado; tente de novo |\n\nCampo com formato errado sempre responde 400 antes de tocar o LinkedIn, e nao consome limite.\n\n## Limites diarios\n\nO LinkedIn restringe contas que agem em volume, entao cada familia de acao tem um teto por dia, que zera as 21h (horario de Brasilia). O teto protege o seu perfil, nao a nossa infraestrutura. So conta o que o LinkedIn aceitou: erro nao consome.\n\n| Limite | Por dia | O que conta |\n| --- | --- | --- |\n| `messages` | 80 | enviar mensagem, iniciar conversa |\n| `invitations` | 30 | enviar convite |\n| `profile_views` | 80 | abrir perfil de pessoa ou pagina de empresa |\n| `search_results` | 1000 | resultados de busca devolvidos (cada chamada conta no minimo 10, uma pagina) |\n| `network_reads` | 200 | seu perfil, conexoes, seguidores, convites pendentes, saldo de InMail, ids de filtro |\n| `content_reads` | 100 | ler posts, comentarios e reacoes |\n| `invitation_responses` | 50 | aceitar, recusar ou cancelar convite |\n| `reactions` | 60 | reagir a post, comentario ou mensagem; endossar |\n| `comments` | 30 | comentar |\n| `posts` | 5 | publicar |\n| `chat_actions` | 100 | editar ou apagar mensagem, marcar como lida, apagar conversa |\n\nLer a caixa de entrada (conversas, mensagens, participantes, anexos) nao consome limite. Existe so um teto contra abuso, que nenhum uso normal alcanca: 5000 leituras e 500 downloads de anexo por dia (`429` com `reason: too_many_attempts`).\n\n## Paginacao\n\nListas devolvem `{ items, cursor }`. Para a proxima pagina, repita a chamada com `?cursor=<valor>`. O cursor e opaco e vale so para a mesma rota (e o mesmo item, nas listas de uma conversa, perfil ou post) e a mesma conta de LinkedIn; fora disso responde `400 invalid_cursor`. `cursor: null` = acabou.\n\n## Webhooks\n\nNo painel, em **Webhooks**, voce cria quantos webhooks quiser (ate 10 por conta), cada um com um nome, uma URL https e os eventos que o disparam. Cada webhook tem o seu secret (`lk_whsec_...`), mostrado uma unica vez, na criacao. O formato de cada evento, com exemplo, esta na secao **Webhooks** do menu.\n\n| Evento | Quando | O que vem em `data`, alem de `account_id` |\n| --- | --- | --- |\n| `message.received` | mensagem nova numa conversa, inclusive as que a propria conta enviou (nao ha campo que diga quem enviou alem de `attendee_provider_id`: compare com o `provider_id` de `GET /v1/me`) | `chat_id`, `message_id`, `text`, `attendee_provider_id`, `sender_name`, `timestamp` |\n| `message.read` | a mensagem foi lida | `chat_id`, `message_id`, `timestamp` |\n| `message.delivered` | a mensagem foi entregue | `chat_id`, `message_id`, `timestamp` |\n| `message.deleted` | uma mensagem foi apagada | `chat_id`, `message_id`, `timestamp` |\n| `message.edited` | uma mensagem foi editada | `chat_id`, `message_id`, `timestamp`, `text` (o novo) |\n| `message.reaction` | alguem reagiu a uma mensagem | `chat_id`, `message_id`, `timestamp`, `reaction`, `attendee_provider_id`, `sender_name` |\n| `relation.new` | um convite foi aceito e a pessoa virou conexao. Nao e em tempo real: pode chegar horas depois do aceite | `provider_id`, `public_identifier`, `name`, `profile_url`, `picture_url` |\n| `account.disconnected` | a conexao do LinkedIn caiu | `reconnect_url` (pode ser `null`), `reconnect_expires_in_hours` (2, ou `null` sem link) |\n| `account.reconnected` | a conexao voltou | so `account_id` |\n\nCampo que o LinkedIn nao informou vem `null`. Eventos de mensagem e de conexao so saem enquanto a conta esta ativa.\n\n### Entrega\n\nCada evento e um `POST` JSON `{\"type\": \"<evento>\", \"data\": {...}}` com estes headers:\n\n| Header | Valor |\n| --- | --- |\n| `X-Webhook-Event` | o evento (igual a `type`) |\n| `X-Webhook-Timestamp` | unix em segundos do envio |\n| `X-Webhook-Signature` | `sha256=` + HMAC-SHA256 em hex de `{timestamp}.{corpo cru}`, com o secret do webhook |\n\nSo 2xx confirma a entrega. Sem 2xx, sao ate 3 tentativas: na hora, 2 segundos depois e mais 5 segundos depois. Cada tentativa espera a resposta por ate 5 segundos; redirect (3xx) nao e seguido e conta como falha. Depois da terceira, o evento e descartado. As tentativas repetem o mesmo corpo, timestamp e assinatura: use `message_id` (ou `type` + `data`) para ignorar repeticao. A ordem entre eventos nao e garantida. Responda rapido e processe depois.\n\n### Conferir a assinatura (Node)\n\nCalcule o HMAC sobre o corpo exatamente como chegou, antes de qualquer `JSON.parse`.\n\n```js\nimport crypto from 'node:crypto';\n\n// corpo: o corpo cru da requisicao (string); headers em minusculas.\nfunction webhookValido(corpo, headers, secret) {\n  const timestamp = headers['x-webhook-timestamp'];\n  const recebida = headers['x-webhook-signature'] ?? '';\n  // Rejeita entrega velha (replay): 5 minutos de tolerancia.\n  if (!timestamp || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;\n  const esperada = 'sha256=' + crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${corpo}`)\n    .digest('hex');\n  const a = Buffer.from(recebida);\n  const b = Buffer.from(esperada);\n  return a.length === b.length && crypto.timingSafeEqual(a, b);\n}\n```\n\nPara quem configura por codigo, `PUT /v1/webhook` (em **Conta**, abaixo) continua valendo: ele cuida do webhook mais antigo da conta, que recebe `message.received`, `account.disconnected` e `account.reconnected`. Cada `PUT` gera um secret novo.\n\n## Suporte\n\nDuvida ou algo fora do esperado: contato@playbooklab.com.br.",
+    "description": "Automatize o seu LinkedIn a partir do seu sistema, com uma chave sua e sem instalar nada: busque pessoas e empresas, leia perfis, envie convites e mensagens (com anexo e InMail), acompanhe conversas, responda convites e publique, comente e reaja no feed.\n\n## Autenticação\n\nToda chamada leva a sua chave no header `X-API-KEY`. A chave nasce no painel, aparece uma única vez e vale para a conta de LinkedIn daquele painel: a conta usada em cada chamada é determinada pela chave, você não precisa (nem pode) informá-la no request.\n\n```bash\ncurl https://api.playbooklab.com.br/v1/chats -H \"X-API-KEY: lk_live_...\"\n```\n\n## Primeira chamada\n\nComece por `GET /v1/chats`: ela lista suas conversas e é de onde sai o `chat_id` que você usa para enviar mensagem. Ler a caixa de entrada não consome limite diário.\n\n## Respostas e erros\n\nSucesso vem sempre no envelope `{ \"ok\": true, \"data\": ... }` (o download de anexo é a exceção: devolve o arquivo). Erro vem como `{ \"error\": \"<código>\" }`, com campos extras conforme o caso (`reason`, `max`, `max_bytes`, `filter`, `upstream_status`; em 429, `action`, `limit` e `retry_after`). Todos os códigos:\n\n| Código | Status e o que aconteceu |\n| --- | --- |\n| **Autenticação e conta** | |\n| `missing_api_key` | **401** o header `X-API-KEY` não veio |\n| `invalid_api_key` | **401** chave errada ou revogada |\n| `account_paused` | **402** pagamento em atraso: a conta volta com o pagamento |\n| `account_disconnected` | **409** a sessão do LinkedIn caiu: reconecte pelo painel (ou pelo `reconnect_url` do evento `account.disconnected`) |\n| `linkedin_not_connected` | **409** a conta do painel ainda não conectou o LinkedIn |\n| `invalid_account_id` | **400** o `account_id` não é texto |\n| `account_id_conflict` | **400** `account_id` em mais de um lugar (query, corpo) com valores diferentes |\n| `account_not_found` | **404** o `account_id` informado não é de uma conta sua |\n| **Limites** | |\n| `rate_limited` | **429** limite diário atingido (veja abaixo); com `reason: too_many_attempts`, o teto de tentativas do dia |\n| `rate_limit_unavailable` | **500** controle de limites fora do ar: a chamada é recusada antes de tocar o LinkedIn; tente de novo |\n| **Corpo da requisição** | |\n| `invalid_json` | **400** JSON malformado, ou corpo que não é um objeto |\n| `invalid_body` | **400** multipart ilegível |\n| `invalid_attachment_field` | **400** arquivo enviado em campo que não é `attachments` |\n| `too_many_attachments` | **400** mais de 5 anexos (traz `max`) |\n| `attachments_too_large` | **413** anexos acima de 15 MB somados (traz `max_bytes`) |\n| `body_too_large` | **413** JSON acima de 1 MB (traz `max_bytes`) |\n| **Paginação e filtros de lista** | |\n| `invalid_limit` | **400** `limit` fora da faixa da rota (traz `max`) |\n| `invalid_cursor` | **400** cursor adulterado, de outra rota ou de outra conta |\n| `invalid_unread` | **400** `unread` diferente de `true`/`false` |\n| `invalid_before` | **400** `before` não é data ISO 8601 |\n| `invalid_after` | **400** `after` não é data ISO 8601 |\n| `invalid_sender_id` | **400** `sender_id` inválido |\n| `invalid_sort_by` | **400** `sort_by` fora da lista |\n| `invalid_filter` | **400** `filter` acima de 200 caracteres |\n| **Ids no caminho (até 512 caracteres, sem espaço)** | |\n| `invalid_identifier` | **400** `identifier` inválido |\n| `invalid_chat_id` | **400** `chat_id` inválido |\n| `invalid_message_id` | **400** `message_id` inválido |\n| `invalid_attachment_id` | **400** `attachment_id` inválido |\n| `invalid_post_id` | **400** `post_id` inválido |\n| `invalid_invitation_id` | **400** `invitation_id` inválido (no caminho ou no corpo de `POST /v1/chats`) |\n| **Campos** | |\n| `missing_chat_id` | **400** `chat_id` ausente |\n| `missing_provider_id` | **400** `provider_id` ausente ou inválido |\n| `missing_text` | **400** `text` ausente ou vazio (em `PATCH /v1/messages/{message_id}`, posts e comentários, também acima do teto) |\n| `invalid_text` | **400** `text` acima de 8000 caracteres (mensagem e conversa nova) |\n| `invalid_message` | **400** `message` do convite não é texto |\n| `invalid_inmail` | **400** `inmail` diferente de `true`/`false` |\n| `invalid_subject` | **400** `subject` vazio ou acima de 200 caracteres |\n| `invalid_topic` | **400** `topic` fora da lista |\n| `missing_read` | **400** `read` ausente ou não booleano |\n| `missing_reaction` | **400** `reaction` ausente ou acima de 16 caracteres |\n| `invalid_reaction_type` | **400** `reaction_type` fora da lista |\n| `invalid_comment_id` | **400** `comment_id` inválido |\n| `invalid_as_organization` | **400** `as_organization` inválido |\n| `invalid_external_link` | **400** `external_link` não é URL http(s) de até 2048 caracteres |\n| `missing_endorsement_id` | **400** `endorsement_id` ausente ou não numérico |\n| `invalid_action` | **400** `action` diferente de `accept`/`decline` |\n| `missing_shared_secret` | **400** `shared_secret` ausente ou acima de 1024 caracteres |\n| `invalid_sections` | **400** `sections` com seção fora da lista |\n| `invalid_notify` | **400** `notify` diferente de `true`/`false` |\n| `invalid_url` | **400** URL de webhook que não é https pública |\n| **Busca** | |\n| `invalid_category` | **400** `category` ausente ou fora de `people`, `companies`, `posts` |\n| `unknown_filter` | **400** filtro que a categoria não aceita (traz `filter`) |\n| `invalid_search_url` | **400** `url` que não é uma busca https de linkedin.com (pessoas, empresas ou posts), ou acima de 2048 caracteres |\n| `invalid_type` | **400** `type` fora da lista de `GET /v1/search/parameters` |\n| `invalid_keywords` | **400** `keywords` acima de 200 caracteres |\n| **Recursos e LinkedIn** | |\n| `not_found` | **404** o recurso não existe ou não é desta conta (as duas situações respondem igual), ou a rota não existe |\n| `invalid_request` | **400** o LinkedIn recusou o que foi enviado (ex.: id de filtro inválido); `reason` traz o motivo quando houver |\n| `upstream_error` | **502** o LinkedIn falhou ou recusou a operação; traz `upstream_status` e, quando houver, `reason` |\n| `internal_error` | **500** falha do nosso lado; tente de novo |\n\nCampo com formato errado sempre responde 400 antes de tocar o LinkedIn, e não consome limite.\n\n## Limites diários\n\nO LinkedIn restringe contas que agem em volume, então cada família de ação tem um teto por dia, que zera às 21h (horário de Brasília). O teto protege o seu perfil, não a nossa infraestrutura. Só conta o que o LinkedIn aceitou: erro não consome.\n\n| Limite | Por dia | O que conta |\n| --- | --- | --- |\n| `messages` | 80 | enviar mensagem, iniciar conversa |\n| `invitations` | 30 | enviar convite |\n| `profile_views` | 80 | abrir perfil de pessoa ou página de empresa |\n| `search_results` | 1000 | resultados de busca devolvidos (cada chamada conta no mínimo 10, uma página) |\n| `network_reads` | 200 | seu perfil, conexões, seguidores, convites pendentes, saldo de InMail, ids de filtro |\n| `content_reads` | 100 | ler posts, comentários e reações |\n| `invitation_responses` | 50 | aceitar, recusar ou cancelar convite |\n| `reactions` | 60 | reagir a post, comentário ou mensagem; endossar |\n| `comments` | 30 | comentar |\n| `posts` | 5 | publicar |\n| `chat_actions` | 100 | editar ou apagar mensagem, marcar como lida, apagar conversa |\n\nLer a caixa de entrada (conversas, mensagens, participantes, anexos) não consome limite. Existe só um teto contra abuso, que nenhum uso normal alcança: 5000 leituras e 500 downloads de anexo por dia (`429` com `reason: too_many_attempts`).\n\n## Paginação\n\nListas devolvem `{ items, cursor }`. Para a próxima página, repita a chamada com `?cursor=<valor>`. O cursor é opaco e vale só para a mesma rota (e o mesmo item, nas listas de uma conversa, perfil ou post) e a mesma conta de LinkedIn; fora disso responde `400 invalid_cursor`. `cursor: null` = acabou.\n\n## Webhooks\n\nNo painel, em **Webhooks**, você cria quantos webhooks quiser (até 10 por conta), cada um com um nome, uma URL https e os eventos que o disparam. Cada webhook tem o seu secret (`lk_whsec_...`), mostrado uma única vez, na criação. O formato de cada evento, com exemplo, está na seção **Webhooks** do menu.\n\n| Evento | Quando | O que vem em `data`, além de `account_id` |\n| --- | --- | --- |\n| `message.received` | mensagem nova numa conversa, inclusive as que a própria conta enviou (não há campo que diga quem enviou além de `attendee_provider_id`: compare com o `provider_id` de `GET /v1/me`) | `chat_id`, `message_id`, `text`, `attendee_provider_id`, `sender_name`, `timestamp` |\n| `message.read` | a mensagem foi lida | `chat_id`, `message_id`, `timestamp` |\n| `message.delivered` | a mensagem foi entregue | `chat_id`, `message_id`, `timestamp` |\n| `message.deleted` | uma mensagem foi apagada | `chat_id`, `message_id`, `timestamp` |\n| `message.edited` | uma mensagem foi editada | `chat_id`, `message_id`, `timestamp`, `text` (o novo) |\n| `message.reaction` | alguém reagiu a uma mensagem | `chat_id`, `message_id`, `timestamp`, `reaction`, `attendee_provider_id`, `sender_name` |\n| `relation.new` | um convite foi aceito e a pessoa virou conexão. Não é em tempo real: pode chegar horas depois do aceite | `provider_id`, `public_identifier`, `name`, `profile_url`, `picture_url` |\n| `account.disconnected` | a conexão do LinkedIn caiu | `reconnect_url` (pode ser `null`), `reconnect_expires_in_hours` (2, ou `null` sem link) |\n| `account.reconnected` | a conexão voltou | só `account_id` |\n\nCampo que o LinkedIn não informou vem `null`. Eventos de mensagem e de conexão só saem enquanto a conta está ativa.\n\n### Entrega\n\nCada evento é um `POST` JSON `{\"type\": \"<evento>\", \"data\": {...}}` com estes headers:\n\n| Header | Valor |\n| --- | --- |\n| `X-Webhook-Event` | o evento (igual a `type`) |\n| `X-Webhook-Timestamp` | unix em segundos do envio |\n| `X-Webhook-Signature` | `sha256=` + HMAC-SHA256 em hex de `{timestamp}.{corpo cru}`, com o secret do webhook |\n\nSó 2xx confirma a entrega. Sem 2xx, são até 3 tentativas: na hora, 2 segundos depois e mais 5 segundos depois. Cada tentativa espera a resposta por até 5 segundos; redirect (3xx) não é seguido e conta como falha. Depois da terceira, o evento é descartado. As tentativas repetem o mesmo corpo, timestamp e assinatura: use `message_id` (ou `type` + `data`) para ignorar repetição. A ordem entre eventos não é garantida. Responda rápido e processe depois.\n\n### Conferir a assinatura (Node)\n\nCalcule o HMAC sobre o corpo exatamente como chegou, antes de qualquer `JSON.parse`.\n\n```js\nimport crypto from 'node:crypto';\n\n// corpo: o corpo cru da requisição (string); headers em minúsculas.\nfunction webhookValido(corpo, headers, secret) {\n  const timestamp = headers['x-webhook-timestamp'];\n  const recebida = headers['x-webhook-signature'] ?? '';\n  // Rejeita entrega velha (replay): 5 minutos de tolerância.\n  if (!timestamp || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;\n  const esperada = 'sha256=' + crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${corpo}`)\n    .digest('hex');\n  const a = Buffer.from(recebida);\n  const b = Buffer.from(esperada);\n  return a.length === b.length && crypto.timingSafeEqual(a, b);\n}\n```\n\nPara quem configura por código, `PUT /v1/webhook` (em **Conta**, abaixo) continua valendo: ele cuida do webhook mais antigo da conta, que recebe `message.received`, `account.disconnected` e `account.reconnected`. Cada `PUT` gera um secret novo.\n\n## Suporte\n\nDúvida ou algo fora do esperado: contato@playbooklab.com.br.",
     "contact": {
       "name": "Suporte",
       "email": "contato@playbooklab.com.br"
@@ -12,7 +12,7 @@
   "servers": [
     {
       "url": "https://api.playbooklab.com.br",
-      "description": "Producao"
+      "description": "Produção"
     }
   ],
   "security": [
@@ -35,19 +35,19 @@
     },
     {
       "name": "Perfis",
-      "description": "Seu perfil e o de qualquer pessoa: dados, posts, comentarios, reacoes e endossos."
+      "description": "Seu perfil e o de qualquer pessoa: dados, posts, comentários, reações e endossos."
     },
     {
       "name": "Empresas",
-      "description": "Paginas de empresa e seus posts."
+      "description": "Páginas de empresa e seus posts."
     },
     {
       "name": "Convites",
-      "description": "Envie, acompanhe, cancele, aceite e recuse convites de conexao."
+      "description": "Envie, acompanhe, cancele, aceite e recuse convites de conexão."
     },
     {
       "name": "Rede",
-      "description": "Suas conexoes e seus seguidores."
+      "description": "Suas conexões e seus seguidores."
     },
     {
       "name": "Posts",
@@ -69,7 +69,7 @@
           "Mensagens"
         ],
         "summary": "Enviar mensagem",
-        "description": "Envia uma mensagem numa conversa existente. Aceita JSON ou `multipart/form-data` com arquivos no campo `attachments` (ate 5, 15 MB somados); com anexo, `text` e opcional.\n\nConsome o limite diario `messages`.",
+        "description": "Envia uma mensagem numa conversa existente. Aceita JSON ou `multipart/form-data` com arquivos no campo `attachments` (até 5, 15 MB somados); com anexo, `text` é opcional.\n\nConsome o limite diário `messages`.",
         "operationId": "sendMessage",
         "requestBody": {
           "required": true,
@@ -96,7 +96,7 @@
                   "text": {
                     "type": "string",
                     "maxLength": 8000,
-                    "description": "Opcional quando ha anexo. Ate 8000 caracteres."
+                    "description": "Opcional quando há anexo. Até 8000 caracteres."
                   },
                   "attachments": {
                     "type": "array",
@@ -104,7 +104,7 @@
                       "type": "string",
                       "format": "binary"
                     },
-                    "description": "Ate 5 arquivos (`too_many_attachments`), 15 MB somados (`413 attachments_too_large`). Arquivo em outro campo: `invalid_attachment_field`."
+                    "description": "Até 5 arquivos (`too_many_attachments`), 15 MB somados (`413 attachments_too_large`). Arquivo em outro campo: `invalid_attachment_field`."
                   }
                 }
               }
@@ -164,7 +164,7 @@
           "Convites"
         ],
         "summary": "Enviar convite",
-        "description": "Envia um convite de conexao para um destinatario. O `provider_id` e o identificador do destinatario no LinkedIn.\n\nConsome o limite diario `invitations`.",
+        "description": "Envia um convite de conexão para um destinatário. O `provider_id` é o identificador do destinatário no LinkedIn.\n\nConsome o limite diário `invitations`.",
         "operationId": "sendInvitation",
         "requestBody": {
           "required": true,
@@ -233,14 +233,14 @@
           "Conversas"
         ],
         "summary": "Listar conversas",
-        "description": "Lista suas conversas. Use o `id` de cada conversa como `chat_id` ao enviar mensagens. Suporta paginacao por cursor.\n\nLeitura da caixa de entrada: nao consome limite diario, so conta no teto contra abuso (5000 leituras por dia).",
+        "description": "Lista suas conversas. Use o `id` de cada conversa como `chat_id` ao enviar mensagens. Suporta paginação por cursor.\n\nLeitura da caixa de entrada: não consome limite diário, só conta no teto contra abuso (5000 leituras por dia).",
         "operationId": "listChats",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Numero maximo de conversas a retornar (1 a 100).",
+            "description": "Número máximo de conversas a retornar (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -251,7 +251,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -260,7 +260,7 @@
             "name": "unread",
             "in": "query",
             "required": false,
-            "description": "`true` so nao lidas; `false` so lidas.",
+            "description": "`true` só não lidas; `false` só lidas.",
             "schema": {
               "type": "boolean"
             }
@@ -269,7 +269,7 @@
             "name": "before",
             "in": "query",
             "required": false,
-            "description": "So itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
+            "description": "Só itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -279,7 +279,7 @@
             "name": "after",
             "in": "query",
             "required": false,
-            "description": "So itens posteriores a esta data (ISO 8601).",
+            "description": "Só itens posteriores a esta data (ISO 8601).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -341,7 +341,7 @@
           "Conversas"
         ],
         "summary": "Iniciar conversa",
-        "description": "Abre uma conversa nova com uma pessoa (ou retoma a existente) e envia a primeira mensagem. Para quem nao e sua conexao, use `inmail: true` (gasta credito de InMail). Para falar com uma pagina de empresa, informe `topic`.\n\nConsome o limite diario `messages`.",
+        "description": "Abre uma conversa nova com uma pessoa (ou retoma a existente) e envia a primeira mensagem. Para quem não é sua conexão, use `inmail: true` (gasta crédito de InMail). Para falar com uma página de empresa, informe `topic`.\n\nConsome o limite diário `messages`.",
         "operationId": "startChat",
         "requestBody": {
           "required": true,
@@ -355,13 +355,13 @@
                 "properties": {
                   "provider_id": {
                     "type": "string",
-                    "description": "`provider_id` da pessoa ou id da empresa. Ausente ou invalido: `missing_provider_id`.",
+                    "description": "`provider_id` da pessoa ou id da empresa. Ausente ou inválido: `missing_provider_id`.",
                     "maxLength": 512
                   },
                   "text": {
                     "type": "string",
                     "maxLength": 8000,
-                    "description": "Obrigatorio sem anexo (`missing_text`). Ate 8000 caracteres, nao pode ser so espaco (`invalid_text`)."
+                    "description": "Obrigatório sem anexo (`missing_text`). Até 8000 caracteres, não pode ser só espaço (`invalid_text`)."
                   },
                   "inmail": {
                     "type": "boolean",
@@ -381,11 +381,11 @@
                       "careers",
                       "other"
                     ],
-                    "description": "Obrigatorio para falar com empresa. Fora da lista: `invalid_topic`."
+                    "description": "Obrigatório para falar com empresa. Fora da lista: `invalid_topic`."
                   },
                   "invitation_id": {
                     "type": "string",
-                    "description": "Para responder a quem te convidou, antes de aceitar o convite. Invalido: `invalid_invitation_id`.",
+                    "description": "Para responder a quem te convidou, antes de aceitar o convite. Inválido: `invalid_invitation_id`.",
                     "maxLength": 512
                   }
                 }
@@ -407,7 +407,7 @@
                   "text": {
                     "type": "string",
                     "maxLength": 8000,
-                    "description": "Opcional quando ha anexo."
+                    "description": "Opcional quando há anexo."
                   },
                   "inmail": {
                     "type": "string",
@@ -431,7 +431,7 @@
                       "careers",
                       "other"
                     ],
-                    "description": "Obrigatorio para falar com empresa."
+                    "description": "Obrigatório para falar com empresa."
                   },
                   "invitation_id": {
                     "type": "string",
@@ -444,7 +444,7 @@
                       "type": "string",
                       "format": "binary"
                     },
-                    "description": "Ate 5 arquivos, 15 MB somados."
+                    "description": "Até 5 arquivos, 15 MB somados."
                   }
                 },
                 "required": [
@@ -535,7 +535,7 @@
           "Conta"
         ],
         "summary": "Trocar sua chave",
-        "description": "Gera uma chave nova e revoga a chave usada nesta chamada. O valor novo aparece UMA unica vez, na resposta: guarde-o imediatamente.\n\nSempre troca a chave usada na chamada. Um `account_id` (de outra conta sua) nao muda isso: ele e conferido como em qualquer rota (`400 invalid_account_id`, `404 account_not_found`, e `402`/`409` se aquela conta estiver pausada ou sem LinkedIn), mas a chave que roda e a sua. Para nao depender do estado de outra conta, chame sem `account_id`.",
+        "description": "Gera uma chave nova e revoga a chave usada nesta chamada. O valor novo aparece UMA única vez, na resposta: guarde-o imediatamente.\n\nSempre troca a chave usada na chamada. Um `account_id` (de outra conta sua) não muda isso: ele é conferido como em qualquer rota (`400 invalid_account_id`, `404 account_not_found`, e `402`/`409` se aquela conta estiver pausada ou sem LinkedIn), mas a chave que roda é a sua. Para não depender do estado de outra conta, chame sem `account_id`.",
         "operationId": "rotateKey",
         "responses": {
           "200": {
@@ -549,7 +549,7 @@
                   "ok": true,
                   "data": {
                     "api_key": "lk_live_...nova...",
-                    "note": "Guarde agora: este valor nao sera exibido de novo. A chave usada nesta chamada foi revogada."
+                    "note": "Guarde agora: este valor não será exibido de novo. A chave usada nesta chamada foi revogada."
                   }
                 }
               }
@@ -582,7 +582,7 @@
           "Conta"
         ],
         "summary": "Configurar webhook de eventos",
-        "description": "Registra a URL https do webhook principal da conta (o mais antigo), que recebe `message.received`, `account.disconnected` (com um link de reconexao) e `account.reconnected`. Se ele ja existe, troca a URL e gera um secret novo. Para escolher outros eventos, ou ter mais de um webhook, use o painel. Cada entrega e um POST JSON `{type, data}` assinado: valide `X-Webhook-Signature` (sha256=HMAC-SHA256 do `\"{X-Webhook-Timestamp}.{corpo}\"` com o secret retornado aqui). O secret aparece UMA unica vez.",
+        "description": "Registra a URL https do webhook principal da conta (o mais antigo), que recebe `message.received`, `account.disconnected` (com um link de reconexão) e `account.reconnected`. Se ele já existe, troca a URL e gera um secret novo. Para escolher outros eventos, ou ter mais de um webhook, use o painel. Cada entrega é um POST JSON `{type, data}` assinado: valide `X-Webhook-Signature` (sha256=HMAC-SHA256 do `\"{X-Webhook-Timestamp}.{corpo}\"` com o secret retornado aqui). O secret aparece UMA única vez.",
         "operationId": "configureWebhook",
         "requestBody": {
           "required": true,
@@ -597,7 +597,7 @@
                 "properties": {
                   "url": {
                     "type": "string",
-                    "description": "URL https que recebera os eventos."
+                    "description": "URL https que receberá os eventos."
                   }
                 }
               },
@@ -620,7 +620,7 @@
                   "data": {
                     "url": "https://meuapp.com.br/webhooks/linkedin",
                     "secret": "lk_whsec_3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e",
-                    "note": "Guarde o secret agora: ele assina cada evento (X-Webhook-Signature) e nao sera exibido de novo."
+                    "note": "Guarde o secret agora: ele assina cada evento (X-Webhook-Signature) e não será exibido de novo."
                   }
                 }
               }
@@ -650,11 +650,11 @@
         "tags": [
           "Conta"
         ],
-        "summary": "Ver configuracao do webhook",
+        "summary": "Ver configuração do webhook",
         "operationId": "getWebhook",
         "responses": {
           "200": {
-            "description": "Configuracao atual (o secret nunca e reexibido).",
+            "description": "Configuração atual (o secret nunca é reexibido).",
             "content": {
               "application/json": {
                 "schema": {
@@ -734,14 +734,14 @@
           "Conversas"
         ],
         "summary": "Detalhe da conversa",
-        "description": "Uma conversa, com a ultima mensagem. Leitura da caixa de entrada: nao consome limite.",
+        "description": "Uma conversa, com a última mensagem. Leitura da caixa de entrada: não consome limite.",
         "operationId": "getChat",
         "parameters": [
           {
             "name": "chat_id",
             "in": "path",
             "required": true,
-            "description": "Id da conversa (de `GET /v1/chats`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da conversa (de `GET /v1/chats`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -854,15 +854,15 @@
         "tags": [
           "Conversas"
         ],
-        "summary": "Marcar como lida ou nao lida",
+        "summary": "Marcar como lida ou não lida",
         "operationId": "updateChat",
-        "description": "Marca a conversa como lida (`read: true`) ou nao lida (`read: false`).\n\nConsome o limite diario `chat_actions`.",
+        "description": "Marca a conversa como lida (`read: true`) ou não lida (`read: false`).\n\nConsome o limite diário `chat_actions`.",
         "parameters": [
           {
             "name": "chat_id",
             "in": "path",
             "required": true,
-            "description": "Id da conversa (de `GET /v1/chats`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da conversa (de `GET /v1/chats`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -961,13 +961,13 @@
         ],
         "summary": "Apagar conversa",
         "operationId": "deleteChat",
-        "description": "Apaga a conversa no seu LinkedIn. **Irreversivel.**\n\nConsome o limite diario `chat_actions`.",
+        "description": "Apaga a conversa no seu LinkedIn. **Irreversível.**\n\nConsome o limite diário `chat_actions`.",
         "parameters": [
           {
             "name": "chat_id",
             "in": "path",
             "required": true,
-            "description": "Id da conversa (de `GET /v1/chats`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da conversa (de `GET /v1/chats`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1044,13 +1044,13 @@
         ],
         "summary": "Mensagens da conversa",
         "operationId": "listChatMessages",
-        "description": "Historico da conversa, da mais recente para a mais antiga. Nao consome limite.",
+        "description": "Histórico da conversa, da mais recente para a mais antiga. Não consome limite.",
         "parameters": [
           {
             "name": "chat_id",
             "in": "path",
             "required": true,
-            "description": "Id da conversa (de `GET /v1/chats`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da conversa (de `GET /v1/chats`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1061,7 +1061,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -1072,7 +1072,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -1081,7 +1081,7 @@
             "name": "before",
             "in": "query",
             "required": false,
-            "description": "So itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
+            "description": "Só itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -1091,7 +1091,7 @@
             "name": "after",
             "in": "query",
             "required": false,
-            "description": "So itens posteriores a esta data (ISO 8601).",
+            "description": "Só itens posteriores a esta data (ISO 8601).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -1101,7 +1101,7 @@
             "name": "sender_id",
             "in": "query",
             "required": false,
-            "description": "So mensagens deste remetente.",
+            "description": "Só mensagens deste remetente.",
             "schema": {
               "type": "string"
             }
@@ -1141,7 +1141,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -1227,13 +1227,13 @@
         ],
         "summary": "Enviar mensagem (chat no caminho)",
         "operationId": "sendMessageToChat",
-        "description": "Igual a `POST /v1/messages`, com o `chat_id` no caminho. Aceita JSON (`text`) ou `multipart/form-data` com `attachments`.\n\nConsome o limite diario `messages`.",
+        "description": "Igual a `POST /v1/messages`, com o `chat_id` no caminho. Aceita JSON (`text`) ou `multipart/form-data` com `attachments`.\n\nConsome o limite diário `messages`.",
         "parameters": [
           {
             "name": "chat_id",
             "in": "path",
             "required": true,
-            "description": "Id da conversa (de `GET /v1/chats`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da conversa (de `GET /v1/chats`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1252,7 +1252,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 8000,
-                    "description": "Ate 8000 caracteres. Vazio: `missing_text`; acima do teto: `invalid_text`."
+                    "description": "Até 8000 caracteres. Vazio: `missing_text`; acima do teto: `invalid_text`."
                   }
                 },
                 "required": [
@@ -1270,7 +1270,7 @@
                   "text": {
                     "type": "string",
                     "maxLength": 8000,
-                    "description": "Opcional quando ha anexo. Ate 8000 caracteres."
+                    "description": "Opcional quando há anexo. Até 8000 caracteres."
                   },
                   "attachments": {
                     "type": "array",
@@ -1278,7 +1278,7 @@
                       "type": "string",
                       "format": "binary"
                     },
-                    "description": "Ate 5 arquivos, 15 MB somados."
+                    "description": "Até 5 arquivos, 15 MB somados."
                   }
                 }
               }
@@ -1344,7 +1344,7 @@
             "name": "chat_id",
             "in": "path",
             "required": true,
-            "description": "Id da conversa (de `GET /v1/chats`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da conversa (de `GET /v1/chats`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1454,7 +1454,7 @@
             "name": "message_id",
             "in": "path",
             "required": true,
-            "description": "Id da mensagem. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da mensagem. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1558,13 +1558,13 @@
         ],
         "summary": "Editar mensagem",
         "operationId": "editMessage",
-        "description": "Edita o texto de uma mensagem SUA, na primeira hora depois do envio (regra do LinkedIn).\n\nConsome o limite diario `chat_actions`.",
+        "description": "Edita o texto de uma mensagem SUA, na primeira hora depois do envio (regra do LinkedIn).\n\nConsome o limite diário `chat_actions`.",
         "parameters": [
           {
             "name": "message_id",
             "in": "path",
             "required": true,
-            "description": "Id da mensagem. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da mensagem. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1586,7 +1586,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 8000,
-                    "description": "Texto novo, ate 8000 caracteres. Ausente, vazio ou acima do teto: `missing_text`."
+                    "description": "Texto novo, até 8000 caracteres. Ausente, vazio ou acima do teto: `missing_text`."
                   }
                 }
               },
@@ -1666,13 +1666,13 @@
         ],
         "summary": "Apagar mensagem",
         "operationId": "deleteMessage",
-        "description": "Apaga uma mensagem SUA, na primeira hora depois do envio.\n\nConsome o limite diario `chat_actions`.",
+        "description": "Apaga uma mensagem SUA, na primeira hora depois do envio.\n\nConsome o limite diário `chat_actions`.",
         "parameters": [
           {
             "name": "message_id",
             "in": "path",
             "required": true,
-            "description": "Id da mensagem. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da mensagem. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1747,15 +1747,15 @@
         "tags": [
           "Mensagens"
         ],
-        "summary": "Reagir a mensagem",
+        "summary": "Reagir à mensagem",
         "operationId": "reactToMessage",
-        "description": "Reage com um emoji.\n\nConsome o limite diario `reactions`.",
+        "description": "Reage com um emoji.\n\nConsome o limite diário `reactions`.",
         "parameters": [
           {
             "name": "message_id",
             "in": "path",
             "required": true,
-            "description": "Id da mensagem. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da mensagem. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1775,7 +1775,7 @@
                 "properties": {
                   "reaction": {
                     "type": "string",
-                    "description": "Emoji, ex.: 👍. Ate 16 caracteres; ausente ou maior: `missing_reaction`.",
+                    "description": "Emoji, ex.: 👍. Até 16 caracteres; ausente ou maior: `missing_reaction`.",
                     "maxLength": 16
                   }
                 }
@@ -1858,13 +1858,13 @@
         ],
         "summary": "Baixar anexo",
         "operationId": "downloadAttachment",
-        "description": "O arquivo em si (binario). O caminho pronto vem em `attachments[].download_path` de cada mensagem.\n\nNao consome limite diario; conta no teto contra abuso de 500 downloads por dia.",
+        "description": "O arquivo em si (binário). O caminho pronto vem em `attachments[].download_path` de cada mensagem.\n\nNão consome limite diário; conta no teto contra abuso de 500 downloads por dia.",
         "parameters": [
           {
             "name": "message_id",
             "in": "path",
             "required": true,
-            "description": "Id da mensagem. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id da mensagem. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1875,7 +1875,7 @@
             "name": "attachment_id",
             "in": "path",
             "required": true,
-            "description": "Id do anexo. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id do anexo. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -1884,7 +1884,7 @@
         ],
         "responses": {
           "200": {
-            "description": "O arquivo, com o tipo MIME real dele no `content-type` (ex.: `image/jpeg`, `application/pdf`); `application/octet-stream` quando o tipo e desconhecido. Sempre com `content-disposition: attachment`.",
+            "description": "O arquivo, com o tipo MIME real dele no `content-type` (ex.: `image/jpeg`, `application/pdf`); `application/octet-stream` quando o tipo é desconhecido. Sempre com `content-disposition: attachment`.",
             "headers": {
               "Content-Type": {
                 "description": "Tipo MIME do arquivo.",
@@ -1942,7 +1942,7 @@
         ],
         "summary": "Seu perfil",
         "operationId": "getMe",
-        "description": "O perfil do LinkedIn conectado a esta chave.\n\nConsome o limite diario `network_reads`.",
+        "description": "O perfil do LinkedIn conectado a esta chave.\n\nConsome o limite diário `network_reads`.",
         "responses": {
           "200": {
             "description": "Sucesso.",
@@ -1972,7 +1972,7 @@
                     "first_name": "Ana",
                     "last_name": "Lima",
                     "headline": "Consultora de Growth",
-                    "location": "Sao Paulo, Sao Paulo, Brasil",
+                    "location": "São Paulo, São Paulo, Brasil",
                     "email": "ana@empresa.com.br",
                     "profile_picture_url": "https://media.licdn.com/dms/image/v2/C4D03AQ/profile-displayphoto-shrink_200_200/0/1700000000000",
                     "premium": true,
@@ -2019,7 +2019,7 @@
         ],
         "summary": "Saldo de InMail",
         "operationId": "getInmailBalance",
-        "description": "Quantos InMails voce ainda pode enviar.\n\nConsome o limite diario `network_reads`.",
+        "description": "Quantos InMails você ainda pode enviar.\n\nConsome o limite diário `network_reads`.",
         "responses": {
           "200": {
             "description": "Sucesso.",
@@ -2083,13 +2083,13 @@
         ],
         "summary": "Perfil de uma pessoa",
         "operationId": "getProfile",
-        "description": "Dados do perfil. Por padrao a visita NAO aparece para a pessoa em \"quem viu seu perfil\"; passe `notify=true` para aparecer. Peca so as secoes que vai usar: pedir tudo (`*`) em sequencia faz o LinkedIn limitar as respostas.\n\nConsome o limite diario `profile_views`.",
+        "description": "Dados do perfil. Por padrão a visita NÃO aparece para a pessoa em \"quem viu seu perfil\"; passe `notify=true` para aparecer. Peça só as seções que vai usar: pedir tudo (`*`) em sequencia faz o LinkedIn limitar as respostas.\n\nConsome o limite diário `profile_views`.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "Identificador da pessoa: o `provider_id` (comeca com `ACo`) ou o identificador publico (o final da URL do perfil, ex.: `joao-silva` em linkedin.com/in/joao-silva). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Identificador da pessoa: o `provider_id` (começa com `ACo`) ou o identificador público (o final da URL do perfil, ex.: `joao-silva` em linkedin.com/in/joao-silva). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -2100,7 +2100,7 @@
             "name": "sections",
             "in": "query",
             "required": false,
-            "description": "Secoes detalhadas, separadas por virgula: `experience`, `education`, `skills`, `languages`, `certifications`, `projects`, `volunteering_experience`, `recommendations_received`, `recommendations_given`, `about`, a versao resumida de cada uma com `_preview` (ex.: `skills_preview`), `*_preview` (todas resumidas) ou `*` (todas completas).",
+            "description": "Seções detalhadas, separadas por vírgula: `experience`, `education`, `skills`, `languages`, `certifications`, `projects`, `volunteering_experience`, `recommendations_received`, `recommendations_given`, `about`, a versão resumida de cada uma com `_preview` (ex.: `skills_preview`), `*_preview` (todas resumidas) ou `*` (todas completas).",
             "schema": {
               "type": "string"
             },
@@ -2110,7 +2110,7 @@
             "name": "notify",
             "in": "query",
             "required": false,
-            "description": "Registrar a visita para a pessoa. Padrao `false`.",
+            "description": "Registrar a visita para a pessoa. Padrão `false`.",
             "schema": {
               "type": "boolean"
             }
@@ -2214,13 +2214,13 @@
         ],
         "summary": "Posts de uma pessoa",
         "operationId": "listProfilePosts",
-        "description": "Atividade recente publica da pessoa.\n\nConsome o limite diario `content_reads`.",
+        "description": "Atividade recente pública da pessoa.\n\nConsome o limite diário `content_reads`.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "`provider_id` da pessoa (comeca com `ACo`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "`provider_id` da pessoa (começa com `ACo`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -2231,7 +2231,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2242,7 +2242,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -2282,7 +2282,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -2353,15 +2353,15 @@
         "tags": [
           "Perfis"
         ],
-        "summary": "Comentarios de uma pessoa",
+        "summary": "Comentários de uma pessoa",
         "operationId": "listProfileComments",
-        "description": "Atividade recente publica da pessoa.\n\nConsome o limite diario `content_reads`.",
+        "description": "Atividade recente pública da pessoa.\n\nConsome o limite diário `content_reads`.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "`provider_id` da pessoa (comeca com `ACo`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "`provider_id` da pessoa (começa com `ACo`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -2372,7 +2372,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2383,7 +2383,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -2423,7 +2423,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -2487,15 +2487,15 @@
         "tags": [
           "Perfis"
         ],
-        "summary": "Reacoes de uma pessoa",
+        "summary": "Reações de uma pessoa",
         "operationId": "listProfileReactions",
-        "description": "Atividade recente publica da pessoa.\n\nConsome o limite diario `content_reads`.",
+        "description": "Atividade recente pública da pessoa.\n\nConsome o limite diário `content_reads`.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "`provider_id` da pessoa (comeca com `ACo`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "`provider_id` da pessoa (começa com `ACo`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -2506,7 +2506,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2517,7 +2517,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -2557,7 +2557,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -2620,13 +2620,13 @@
         ],
         "summary": "Conversas com uma pessoa",
         "operationId": "listChatsWithProfile",
-        "description": "As suas conversas com esta pessoa (util para saber se ja existe conversa antes de iniciar outra). Nao consome limite.",
+        "description": "As suas conversas com esta pessoa (útil para saber se já existe conversa antes de iniciar outra). Não consome limite.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "`provider_id` da pessoa (comeca com `ACo`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "`provider_id` da pessoa (começa com `ACo`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -2637,7 +2637,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2648,7 +2648,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -2657,7 +2657,7 @@
             "name": "before",
             "in": "query",
             "required": false,
-            "description": "So itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
+            "description": "Só itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -2667,7 +2667,7 @@
             "name": "after",
             "in": "query",
             "required": false,
-            "description": "So itens posteriores a esta data (ISO 8601).",
+            "description": "Só itens posteriores a esta data (ISO 8601).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -2708,7 +2708,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -2807,13 +2807,13 @@
         ],
         "summary": "Mensagens com uma pessoa",
         "operationId": "listMessagesWithProfile",
-        "description": "Todas as mensagens trocadas com esta pessoa, em qualquer conversa. Nao consome limite.",
+        "description": "Todas as mensagens trocadas com esta pessoa, em qualquer conversa. Não consome limite.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "`provider_id` da pessoa (comeca com `ACo`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "`provider_id` da pessoa (começa com `ACo`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -2824,7 +2824,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2835,7 +2835,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -2844,7 +2844,7 @@
             "name": "before",
             "in": "query",
             "required": false,
-            "description": "So itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
+            "description": "Só itens anteriores a esta data (ISO 8601, ex.: `2026-09-01` ou `2026-09-01T12:00:00Z`).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -2854,7 +2854,7 @@
             "name": "after",
             "in": "query",
             "required": false,
-            "description": "So itens posteriores a esta data (ISO 8601).",
+            "description": "Só itens posteriores a esta data (ISO 8601).",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -2895,7 +2895,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -2981,15 +2981,15 @@
         "tags": [
           "Perfis"
         ],
-        "summary": "Endossar competencia",
+        "summary": "Endossar competência",
         "operationId": "endorseSkill",
-        "description": "Endossa uma competencia da pessoa. O `endorsement_id` vem de `skills[].endorsement_id` em `GET /v1/profiles/{identifier}?sections=skills`.\n\nConsome o limite diario `reactions`.",
+        "description": "Endossa uma competência da pessoa. O `endorsement_id` vem de `skills[].endorsement_id` em `GET /v1/profiles/{identifier}?sections=skills`.\n\nConsome o limite diário `reactions`.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "`provider_id` da pessoa (comeca com `ACo`). Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "`provider_id` da pessoa (começa com `ACo`). Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -3088,15 +3088,15 @@
         "tags": [
           "Empresas"
         ],
-        "summary": "Pagina de empresa",
+        "summary": "Página de empresa",
         "operationId": "getCompany",
-        "description": "Por identificador publico (o final de linkedin.com/company/...), id numerico ou urn.\n\nConsome o limite diario `profile_views`.",
+        "description": "Por identificador público (o final de linkedin.com/company/...), id numérico ou urn.\n\nConsome o limite diário `profile_views`.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "Identificador publico, id numerico ou urn da empresa. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Identificador público, id numérico ou urn da empresa. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -3132,7 +3132,7 @@
                     "name": "Empresa X",
                     "public_identifier": "empresa-x",
                     "profile_url": "https://www.linkedin.com/company/empresa-x",
-                    "description": "Software de gestao comercial para PMEs.",
+                    "description": "Software de gestão comercial para PMEs.",
                     "tagline": "Venda com previsibilidade",
                     "website": "https://empresax.com.br",
                     "industry": [
@@ -3194,13 +3194,13 @@
         ],
         "summary": "Posts da empresa",
         "operationId": "listCompanyPosts",
-        "description": "Use o `id` numerico de `GET /v1/companies/{identifier}`.\n\nConsome o limite diario `content_reads`.",
+        "description": "Use o `id` numérico de `GET /v1/companies/{identifier}`.\n\nConsome o limite diário `content_reads`.",
         "parameters": [
           {
             "name": "identifier",
             "in": "path",
             "required": true,
-            "description": "Id numerico da empresa. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id numérico da empresa. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -3211,7 +3211,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -3222,7 +3222,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -3262,7 +3262,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -3334,13 +3334,13 @@
         ],
         "summary": "Buscar pessoas, empresas ou posts",
         "operationId": "search",
-        "description": "A busca do LinkedIn, com filtros. Pessoas e empresas vem 10 por pagina; posts, ate 49. Para a proxima pagina, chame de novo so com `?cursor=` (sem corpo): a busca original viaja dentro do cursor. Com mais de uma conta, mande tambem `?account_id=` na query, senao a chamada usa a conta da chave e o cursor responde `400 invalid_cursor`.\n\nO limite diario `search_results` conta **resultados devolvidos**, com minimo de 10 por chamada (uma pagina), nao chamadas (o LinkedIn entrega no maximo 1000 resultados por busca).\n\nFiltro que nao existe na categoria responde `400 unknown_filter` (com o nome do filtro), para voce saber que ele nao teria efeito. A busca por `url` aceita buscas de pessoas, empresas e posts (`/search/results/people/`, `/companies/`, `/content/`).",
+        "description": "A busca do LinkedIn, com filtros. Pessoas e empresas vêm 10 por página; posts, até 49. Para a próxima página, chame de novo só com `?cursor=` (sem corpo): a busca original viaja dentro do cursor. Com mais de uma conta, mande também `?account_id=` na query, senão a chamada usa a conta da chave e o cursor responde `400 invalid_cursor`.\n\nO limite diário `search_results` conta **resultados devolvidos**, com mínimo de 10 por chamada (uma página), não chamadas (o LinkedIn entrega no máximo 1000 resultados por busca).\n\nFiltro que não existe na categoria responde `400 unknown_filter` (com o nome do filtro), para você saber que ele não teria efeito. A busca por `url` aceita buscas de pessoas, empresas e posts (`/search/results/people/`, `/companies/`, `/content/`).",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 50).",
+            "description": "Itens por página (1 a 50).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -3351,7 +3351,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -3399,7 +3399,7 @@
                   }
                 },
                 "posts": {
-                  "summary": "Posts com video que mencionam uma empresa",
+                  "summary": "Posts com vídeo que mencionam uma empresa",
                   "value": {
                     "category": "posts",
                     "keywords": "prospeccao",
@@ -3450,7 +3450,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         },
                         "total_count": {
                           "type": [
@@ -3525,7 +3525,7 @@
         ],
         "summary": "Ids para os filtros da busca",
         "operationId": "searchParameters",
-        "description": "O LinkedIn filtra por id, nao por texto. Converte \"Sao Paulo\" no id de `LOCATION`, \"Software\" no de `INDUSTRY` etc.\n\nConsome o limite diario `network_reads`.",
+        "description": "O LinkedIn filtra por id, não por texto. Converte \"São Paulo\" no id de `LOCATION`, \"Software\" no de `INDUSTRY` etc.\n\nConsome o limite diário `network_reads`.",
         "parameters": [
           {
             "name": "type",
@@ -3557,14 +3557,14 @@
               "type": "string",
               "maxLength": 200
             },
-            "example": "Sao Paulo",
-            "description": "Ate 200 caracteres (`invalid_keywords`)."
+            "example": "São Paulo",
+            "description": "Até 200 caracteres (`invalid_keywords`)."
           },
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -3650,15 +3650,15 @@
         "tags": [
           "Rede"
         ],
-        "summary": "Suas conexoes",
+        "summary": "Suas conexões",
         "operationId": "listRelations",
-        "description": "Suas conexoes de 1o grau, das mais recentes para as mais antigas. Para saber quem aceitou convite, prefira o webhook a consultar esta lista de hora em hora (consulta em horario fixo e um padrao que o LinkedIn identifica como automacao).\n\nConsome o limite diario `network_reads`.",
+        "description": "Suas conexões de 1o grau, das mais recentes para as mais antigas. Para saber quem aceitou convite, prefira o webhook a consultar esta lista de hora em hora (consulta em horário fixo é um padrão que o LinkedIn identifica como automação).\n\nConsome o limite diário `network_reads`.",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -3669,7 +3669,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -3678,7 +3678,7 @@
             "name": "filter",
             "in": "query",
             "required": false,
-            "description": "Filtra por nome. Ate 200 caracteres (`invalid_filter`).",
+            "description": "Filtra por nome. Até 200 caracteres (`invalid_filter`).",
             "schema": {
               "type": "string",
               "maxLength": 200
@@ -3719,7 +3719,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -3779,13 +3779,13 @@
         ],
         "summary": "Seus seguidores",
         "operationId": "listFollowers",
-        "description": "Quem segue o seu perfil.\n\nConsome o limite diario `network_reads`.",
+        "description": "Quem segue o seu perfil.\n\nConsome o limite diário `network_reads`.",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -3796,7 +3796,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -3836,7 +3836,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -3891,13 +3891,13 @@
         ],
         "summary": "Convites enviados pendentes",
         "operationId": "listSentInvitations",
-        "description": "Convites que voce enviou e ainda nao foram aceitos.\n\nConsome o limite diario `network_reads`.",
+        "description": "Convites que você enviou e ainda não foram aceitos.\n\nConsome o limite diário `network_reads`.",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -3908,7 +3908,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -3948,7 +3948,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -4007,13 +4007,13 @@
         ],
         "summary": "Cancelar convite",
         "operationId": "cancelInvitation",
-        "description": "Retira um convite pendente. Atencao: o LinkedIn nao avisa quando o id nao existe (responde sucesso do mesmo jeito).\n\nConsome o limite diario `invitation_responses`.",
+        "description": "Retira um convite pendente. Atenção: o LinkedIn não avisa quando o id não existe (responde sucesso do mesmo jeito).\n\nConsome o limite diário `invitation_responses`.",
         "parameters": [
           {
             "name": "invitation_id",
             "in": "path",
             "required": true,
-            "description": "Id de `GET /v1/invitations/sent`. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id de `GET /v1/invitations/sent`. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -4089,13 +4089,13 @@
         ],
         "summary": "Convites recebidos",
         "operationId": "listReceivedInvitations",
-        "description": "Convites que voce recebeu. Cada um traz o `shared_secret` para aceitar ou recusar.\n\nConsome o limite diario `network_reads`.",
+        "description": "Convites que você recebeu. Cada um traz o `shared_secret` para aceitar ou recusar.\n\nConsome o limite diário `network_reads`.",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -4106,7 +4106,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -4146,7 +4146,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -4212,13 +4212,13 @@
         ],
         "summary": "Aceitar ou recusar convite",
         "operationId": "handleInvitation",
-        "description": "Aceita ou recusa um convite recebido.\n\nConsome o limite diario `invitation_responses`.",
+        "description": "Aceita ou recusa um convite recebido.\n\nConsome o limite diário `invitation_responses`.",
         "parameters": [
           {
             "name": "invitation_id",
             "in": "path",
             "required": true,
-            "description": "Id de `GET /v1/invitations/received`. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "Id de `GET /v1/invitations/received`. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -4246,7 +4246,7 @@
                   },
                   "shared_secret": {
                     "type": "string",
-                    "description": "O `shared_secret` do convite, da listagem. Ate 1024 caracteres; ausente ou maior: `missing_shared_secret`.",
+                    "description": "O `shared_secret` do convite, da listagem. Até 1024 caracteres; ausente ou maior: `missing_shared_secret`.",
                     "maxLength": 1024
                   }
                 }
@@ -4333,7 +4333,7 @@
         ],
         "summary": "Publicar post",
         "operationId": "createPost",
-        "description": "Publica no seu feed. Aceita JSON ou `multipart/form-data` com imagens/video em `attachments`. Para publicar como uma pagina que voce administra, informe `as_organization` (ids em `GET /v1/me`).\n\nConsome o limite diario `posts`.",
+        "description": "Publica no seu feed. Aceita JSON ou `multipart/form-data` com imagens/vídeo em `attachments`. Para publicar como uma página que você administra, informe `as_organization` (ids em `GET /v1/me`).\n\nConsome o limite diário `posts`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4348,17 +4348,17 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 3000,
-                    "description": "Ate 3000 caracteres. Ausente, vazio ou maior: `missing_text`."
+                    "description": "Até 3000 caracteres. Ausente, vazio ou maior: `missing_text`."
                   },
                   "external_link": {
                     "type": "string",
                     "format": "uri",
-                    "description": "Link com previa. http ou https, ate 2048 caracteres (`invalid_external_link`).",
+                    "description": "Link com prévia. http ou https, até 2048 caracteres (`invalid_external_link`).",
                     "maxLength": 2048
                   },
                   "as_organization": {
                     "type": "string",
-                    "description": "Id da pagina de empresa. Ids em `GET /v1/me` (`organizations`). Invalido: `invalid_as_organization`.",
+                    "description": "Id da página de empresa. Ids em `GET /v1/me` (`organizations`). Inválido: `invalid_as_organization`.",
                     "maxLength": 512
                   }
                 }
@@ -4390,7 +4390,7 @@
                       "type": "string",
                       "format": "binary"
                     },
-                    "description": "Ate 5 arquivos, 15 MB somados."
+                    "description": "Até 5 arquivos, 15 MB somados."
                   }
                 },
                 "required": [
@@ -4472,13 +4472,13 @@
         ],
         "summary": "Ler post",
         "operationId": "getPost",
-        "description": "Um post e seus contadores.\n\nConsome o limite diario `content_reads`.",
+        "description": "Um post e seus contadores.\n\nConsome o limite diário `content_reads`.",
         "parameters": [
           {
             "name": "post_id",
             "in": "path",
             "required": true,
-            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou so o numero que aparece em \"activity-...\" na URL do post. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou só o número que aparece em \"activity-...\" na URL do post. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -4567,15 +4567,15 @@
         "tags": [
           "Posts"
         ],
-        "summary": "Comentarios do post",
+        "summary": "Comentários do post",
         "operationId": "listPostComments",
-        "description": "Comentarios (ou respostas de um comentario).\n\nConsome o limite diario `content_reads`.",
+        "description": "Comentários (ou respostas de um comentário).\n\nConsome o limite diário `content_reads`.",
         "parameters": [
           {
             "name": "post_id",
             "in": "path",
             "required": true,
-            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou so o numero que aparece em \"activity-...\" na URL do post. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou só o número que aparece em \"activity-...\" na URL do post. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -4586,7 +4586,7 @@
             "name": "comment_id",
             "in": "query",
             "required": false,
-            "description": "Id de um comentario: lista as respostas (ou reacoes) dele em vez das do post.",
+            "description": "Id de um comentário: lista as respostas (ou reações) dele em vez das do post.",
             "schema": {
               "type": "string"
             }
@@ -4607,7 +4607,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -4618,7 +4618,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -4658,7 +4658,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -4722,13 +4722,13 @@
         ],
         "summary": "Comentar",
         "operationId": "commentPost",
-        "description": "Comenta no post, ou responde a um comentario com `comment_id`.\n\nConsome o limite diario `comments`.",
+        "description": "Comenta no post, ou responde a um comentário com `comment_id`.\n\nConsome o limite diário `comments`.",
         "parameters": [
           {
             "name": "post_id",
             "in": "path",
             "required": true,
-            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou so o numero que aparece em \"activity-...\" na URL do post. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou só o número que aparece em \"activity-...\" na URL do post. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -4750,16 +4750,16 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 1250,
-                    "description": "Ate 1250 caracteres. Ausente, vazio ou maior: `missing_text`."
+                    "description": "Até 1250 caracteres. Ausente, vazio ou maior: `missing_text`."
                   },
                   "comment_id": {
                     "type": "string",
-                    "description": "Responder a este comentario. Invalido: `invalid_comment_id`.",
+                    "description": "Responder a este comentário. Inválido: `invalid_comment_id`.",
                     "maxLength": 512
                   },
                   "as_organization": {
                     "type": "string",
-                    "description": "Comentar como a pagina de empresa. Invalido: `invalid_as_organization`.",
+                    "description": "Comentar como a página de empresa. Inválido: `invalid_as_organization`.",
                     "maxLength": 512
                   }
                 }
@@ -4780,12 +4780,12 @@
                   "comment_id": {
                     "type": "string",
                     "maxLength": 512,
-                    "description": "Responder a este comentario."
+                    "description": "Responder a este comentário."
                   },
                   "as_organization": {
                     "type": "string",
                     "maxLength": 512,
-                    "description": "Comentar como a pagina de empresa."
+                    "description": "Comentar como a página de empresa."
                   },
                   "attachments": {
                     "type": "array",
@@ -4793,7 +4793,7 @@
                       "type": "string",
                       "format": "binary"
                     },
-                    "description": "Ate 5 arquivos, 15 MB somados."
+                    "description": "Até 5 arquivos, 15 MB somados."
                   }
                 },
                 "required": [
@@ -4876,15 +4876,15 @@
         "tags": [
           "Posts"
         ],
-        "summary": "Reacoes do post",
+        "summary": "Reações do post",
         "operationId": "listPostReactions",
-        "description": "Quem reagiu ao post (ou a um comentario). Bom para achar pessoas engajadas no tema.\n\nConsome o limite diario `content_reads`.",
+        "description": "Quem reagiu ao post (ou a um comentário). Bom para achar pessoas engajadas no tema.\n\nConsome o limite diário `content_reads`.",
         "parameters": [
           {
             "name": "post_id",
             "in": "path",
             "required": true,
-            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou so o numero que aparece em \"activity-...\" na URL do post. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou só o número que aparece em \"activity-...\" na URL do post. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -4895,7 +4895,7 @@
             "name": "comment_id",
             "in": "query",
             "required": false,
-            "description": "Id de um comentario: lista as respostas (ou reacoes) dele em vez das do post.",
+            "description": "Id de um comentário: lista as respostas (ou reações) dele em vez das do post.",
             "schema": {
               "type": "string"
             }
@@ -4904,7 +4904,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Itens por pagina (1 a 100).",
+            "description": "Itens por página (1 a 100).",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -4915,7 +4915,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Cursor opaco da proxima pagina, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
+            "description": "Cursor opaco da próxima página, devolvido pela chamada anterior da MESMA rota (e do mesmo item, nas listas de uma conversa, perfil ou post) e da MESMA conta de LinkedIn. Em outra rota ou outra conta: `400 invalid_cursor`.",
             "schema": {
               "type": "string"
             }
@@ -4955,7 +4955,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "Cursor da proxima pagina. `null` quando acabou."
+                          "description": "Cursor da próxima página. `null` quando acabou."
                         }
                       }
                     }
@@ -5016,13 +5016,13 @@
         ],
         "summary": "Reagir ao post",
         "operationId": "reactToPost",
-        "description": "Reage ao post, ou a um comentario com `comment_id`.\n\nConsome o limite diario `reactions`.",
+        "description": "Reage ao post, ou a um comentário com `comment_id`.\n\nConsome o limite diário `reactions`.",
         "parameters": [
           {
             "name": "post_id",
             "in": "path",
             "required": true,
-            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou so o numero que aparece em \"activity-...\" na URL do post. Ate 512 caracteres, sem espaco; invalido: `400 invalid_<nome do parametro>`.",
+            "description": "O `social_id` do post (ex.: `urn:li:activity:7332661864792854528`), ou só o número que aparece em \"activity-...\" na URL do post. Até 512 caracteres, sem espaço; inválido: `400 invalid_<nome do parametro>`.",
             "schema": {
               "type": "string",
               "maxLength": 512
@@ -5137,7 +5137,7 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-API-KEY",
-        "description": "Sua chave de API, no formato `lk_live_...`. Enviada em toda requisicao no header `X-API-KEY`."
+        "description": "Sua chave de API, no formato `lk_live_...`. Enviada em toda requisição no header `X-API-KEY`."
       }
     },
     "schemas": {
@@ -5157,7 +5157,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "description": "Conteudo da mensagem, ate 8000 caracteres. Vazio: `missing_text`; acima do teto: `invalid_text`.",
+            "description": "Conteúdo da mensagem, até 8000 caracteres. Vazio: `missing_text`; acima do teto: `invalid_text`.",
             "maxLength": 8000
           }
         }
@@ -5171,7 +5171,7 @@
         "properties": {
           "provider_id": {
             "type": "string",
-            "description": "Identificador do destinatario no LinkedIn. Vazio ou ausente: `missing_provider_id`."
+            "description": "Identificador do destinatário no LinkedIn. Vazio ou ausente: `missing_provider_id`."
           },
           "message": {
             "type": "string",
@@ -5264,7 +5264,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Cursor para a proxima pagina. `null` quando nao ha mais resultados."
+                "description": "Cursor para a próxima página. `null` quando não há mais resultados."
               }
             }
           }
@@ -5272,7 +5272,7 @@
       },
       "ChatSummary": {
         "type": "object",
-        "description": "Resumo de uma conversa. Use `id` como `chat_id` ao enviar mensagens; `attendee_provider_id` e o mesmo identificador aceito em `POST /v1/invitations`.",
+        "description": "Resumo de uma conversa. Use `id` como `chat_id` ao enviar mensagens; `attendee_provider_id` é o mesmo identificador aceito em `POST /v1/invitations`.",
         "properties": {
           "id": {
             "type": [
@@ -5293,21 +5293,21 @@
               "string",
               "null"
             ],
-            "description": "Data/hora da ultima atividade (ISO 8601)."
+            "description": "Data/hora da última atividade (ISO 8601)."
           },
           "unread_count": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "Mensagens nao lidas."
+            "description": "Mensagens não lidas."
           },
           "archived": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "1 se a conversa esta arquivada, 0 caso contrario."
+            "description": "1 se a conversa está arquivada, 0 caso contrário."
           },
           "attendee_provider_id": {
             "type": [
@@ -5416,7 +5416,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "Codigo do erro, legivel por maquina."
+            "description": "Código do erro, legível por máquina."
           },
           "upstream_status": {
             "type": "integer",
@@ -5424,27 +5424,27 @@
           },
           "action": {
             "type": "string",
-            "description": "Presente em erros 429: a acao cujo limite foi atingido."
+            "description": "Presente em erros 429: a ação cujo limite foi atingido."
           },
           "limit": {
             "type": "integer",
-            "description": "Presente em erros 429: o limite diario da acao."
+            "description": "Presente em erros 429: o limite diário da ação."
           },
           "retry_after": {
             "type": "integer",
-            "description": "Presente em erros 429: segundos ate a proxima janela (igual ao header Retry-After)."
+            "description": "Presente em erros 429: segundos até a próxima janela (igual ao header Retry-After)."
           },
           "reason": {
             "type": "string",
-            "description": "Motivo legivel por maquina. Em 429: `too_many_attempts` quando o teto de tentativas do dia (10x o limite) foi atingido. Em 400 e 502: o codigo de erro informado pelo LinkedIn, quando houver. Em 502 sem `upstream_status`: `timeout` (o LinkedIn nao respondeu em 30 segundos) ou `unreachable` (sem conexao com o LinkedIn); pode tentar de novo, nada foi contado no limite."
+            "description": "Motivo legível por máquina. Em 429: `too_many_attempts` quando o teto de tentativas do dia (10x o limite) foi atingido. Em 400 e 502: o código de erro informado pelo LinkedIn, quando houver. Em 502 sem `upstream_status`: `timeout` (o LinkedIn não respondeu em 30 segundos) ou `unreachable` (sem conexão com o LinkedIn); pode tentar de novo, nada foi contado no limite."
           },
           "max": {
             "type": "integer",
-            "description": "Presente em `invalid_limit` (o maior `limit` aceito na rota) e em `too_many_attachments` (o maximo de arquivos)."
+            "description": "Presente em `invalid_limit` (o maior `limit` aceito na rota) e em `too_many_attachments` (o máximo de arquivos)."
           },
           "max_bytes": {
             "type": "integer",
-            "description": "Presente em erros 413: o tamanho maximo aceito, em bytes."
+            "description": "Presente em erros 413: o tamanho máximo aceito, em bytes."
           },
           "filter": {
             "type": "string",
@@ -5487,7 +5487,7 @@
               "string",
               "null"
             ],
-            "description": "Titulo do perfil."
+            "description": "Título do perfil."
           },
           "location": {
             "type": [
@@ -5524,7 +5524,7 @@
           },
           "organizations": {
             "type": "array",
-            "description": "Paginas de empresa que voce administra. Use o `id` em `as_organization` para publicar como a empresa.",
+            "description": "Páginas de empresa que você administra. Use o `id` em `as_organization` para publicar como a empresa.",
             "items": {
               "type": "object",
               "properties": {
@@ -5547,7 +5547,7 @@
       },
       "InmailBalance": {
         "type": "object",
-        "description": "Creditos de InMail disponiveis por produto (`null` = produto nao assinado).",
+        "description": "Créditos de InMail disponíveis por produto (`null` = produto não assinado).",
         "properties": {
           "premium": {
             "type": [
@@ -5571,7 +5571,7 @@
       },
       "Profile": {
         "type": "object",
-        "description": "Perfil de uma pessoa. As secoes detalhadas (experiencia, formacao, competencias...) vem conforme o parametro `sections`; campo ausente no LinkedIn vem `null`.",
+        "description": "Perfil de uma pessoa. As seções detalhadas (experiência, formação, competências...) vêm conforme o parametro `sections`; campo ausente no LinkedIn vem `null`.",
         "properties": {
           "provider_id": {
             "type": [
@@ -5615,7 +5615,7 @@
               "string",
               "null"
             ],
-            "description": "Secao \"Sobre\"."
+            "description": "Seção \"Sobre\"."
           },
           "location": {
             "type": [
@@ -5640,17 +5640,17 @@
               "string",
               "null"
             ],
-            "description": "Grau de conexao com voce (`FIRST_DEGREE`, `SECOND_DEGREE`, `THIRD_DEGREE`, `OUT_OF_NETWORK`)."
+            "description": "Grau de conexão com você (`FIRST_DEGREE`, `SECOND_DEGREE`, `THIRD_DEGREE`, `OUT_OF_NETWORK`)."
           },
           "is_relationship": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "Se ja e sua conexao."
+            "description": "Se já é sua conexão."
           },
           "invitation": {
-            "description": "Convite pendente entre voces, se houver (`type`, `status`)."
+            "description": "Convite pendente entre vocês, se houver (`type`, `status`)."
           },
           "can_send_inmail": {
             "type": [
@@ -5689,25 +5689,25 @@
             ]
           },
           "contact_info": {
-            "description": "E-mails, telefones e sites visiveis para voce."
+            "description": "E-mails, telefones e sites visíveis para você."
           },
           "websites": {
             "description": "Sites do perfil."
           },
           "work_experience": {
-            "description": "Experiencias (empresa, cargo, periodo...)."
+            "description": "Experiências (empresa, cargo, período...)."
           },
           "education": {
-            "description": "Formacao."
+            "description": "Formação."
           },
           "skills": {
-            "description": "Competencias. `endorsement_id` e o que `POST /v1/profiles/{identifier}/endorsements` recebe."
+            "description": "Competências. `endorsement_id` é o que `POST /v1/profiles/{identifier}/endorsements` recebe."
           },
           "languages": {
             "description": "Idiomas."
           },
           "certifications": {
-            "description": "Certificacoes."
+            "description": "Certificações."
           },
           "projects": {
             "description": "Projetos."
@@ -5716,7 +5716,7 @@
             "description": "Voluntariado."
           },
           "recommendations": {
-            "description": "Recomendacoes recebidas e dadas."
+            "description": "Recomendações recebidas e dadas."
           },
           "pronoun": {
             "type": [
@@ -5728,7 +5728,7 @@
             "description": "Idioma principal do perfil (`country`, `language`)."
           },
           "birthdate": {
-            "description": "Aniversario, quando visivel (`month`, `day`)."
+            "description": "Aniversário, quando visível (`month`, `day`)."
           },
           "creator_website": {
             "description": "Link de destaque do modo criador (`name`, `url`)."
@@ -5749,14 +5749,14 @@
             ]
           },
           "connected_at": {
-            "description": "Quando virou sua conexao, quando o LinkedIn informa."
+            "description": "Quando virou sua conexão, quando o LinkedIn informa."
           },
           "is_self": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "O perfil e o da propria conta."
+            "description": "O perfil é o da própria conta."
           },
           "is_verified": {
             "type": [
@@ -5835,14 +5835,14 @@
       },
       "Company": {
         "type": "object",
-        "description": "Pagina de empresa.",
+        "description": "Página de empresa.",
         "properties": {
           "id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Id numerico: use em `GET /v1/companies/{id}/posts`."
+            "description": "Id numérico: use em `GET /v1/companies/{id}/posts`."
           },
           "name": {
             "type": [
@@ -5890,7 +5890,7 @@
             ]
           },
           "employee_count_range": {
-            "description": "Faixa de funcionarios (`from`, `to`)."
+            "description": "Faixa de funcionários (`from`, `to`)."
           },
           "followers_count": {
             "type": [
@@ -5899,7 +5899,7 @@
             ]
           },
           "locations": {
-            "description": "Enderecos."
+            "description": "Endereços."
           },
           "messaging": {
             "description": "Se a empresa aceita mensagem (`is_enabled`). Para falar com ela, `POST /v1/chats` com `topic`."
@@ -5936,20 +5936,20 @@
             ]
           },
           "foundation_date": {
-            "description": "Ano de fundacao, quando informado."
+            "description": "Ano de fundação, quando informado."
           },
           "hashtags": {
-            "description": "Hashtags da pagina."
+            "description": "Hashtags da página."
           },
           "activities": {
-            "description": "Areas de atuacao declaradas."
+            "description": "Áreas de atuação declaradas."
           },
           "claimed": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "A pagina tem administrador."
+            "description": "A página tem administrador."
           },
           "is_employee": {
             "type": [
@@ -6035,13 +6035,13 @@
               "string",
               "null"
             ],
-            "description": "Sua reacao, se houver."
+            "description": "Sua reação, se houver."
           },
           "author": {
             "description": "Autor (`id`, `name`, `public_identifier`, `is_company`, `headline`)."
           },
           "attachments": {
-            "description": "Imagens, videos e documentos do post."
+            "description": "Imagens, vídeos e documentos do post."
           },
           "is_repost": {
             "type": [
@@ -6056,7 +6056,7 @@
             ]
           },
           "written_by": {
-            "description": "Quem escreveu, quando difere do autor (post de pagina)."
+            "description": "Quem escreveu, quando difere do autor (post de página)."
           },
           "permissions": {
             "description": "O que a conta pode fazer no post (comentar, compartilhar...)."
@@ -6081,13 +6081,13 @@
             "description": "Quem repostou."
           },
           "repost_content": {
-            "description": "O post original, quando este e um repost."
+            "description": "O post original, quando este é um repost."
           },
           "poll": {
             "description": "Enquete, quando o post tem uma."
           },
           "article": {
-            "description": "Artigo, quando o post e um."
+            "description": "Artigo, quando o post é um."
           }
         },
         "additionalProperties": true
@@ -6159,7 +6159,7 @@
               "string",
               "null"
             ],
-            "description": "Imagem do comentario, se houver."
+            "description": "Imagem do comentário, se houver."
           },
           "impressions_counter": {
             "type": [
@@ -6172,7 +6172,7 @@
               "string",
               "null"
             ],
-            "description": "Sua reacao, se houver."
+            "description": "Sua reação, se houver."
           }
         },
         "additionalProperties": true
@@ -6206,7 +6206,7 @@
       },
       "Relation": {
         "type": "object",
-        "description": "Uma conexao sua (1o grau).",
+        "description": "Uma conexão sua (1o grau).",
         "properties": {
           "provider_id": {
             "type": [
@@ -6268,7 +6268,7 @@
               "integer",
               "null"
             ],
-            "description": "Quando a conexao foi feita (epoch em milissegundos)."
+            "description": "Quando a conexão foi feita (epoch em milissegundos)."
           }
         }
       },
@@ -6513,7 +6513,7 @@
               "boolean",
               "null"
             ],
-            "description": "Se o arquivo ja nao esta disponivel."
+            "description": "Se o arquivo já não está disponível."
           },
           "download_path": {
             "type": [
@@ -6584,7 +6584,7 @@
               "boolean",
               "null"
             ],
-            "description": "`true` se foi voce quem enviou."
+            "description": "`true` se foi você quem enviou."
           },
           "seen": {
             "type": [
@@ -6621,7 +6621,7 @@
               "boolean",
               "null"
             ],
-            "description": "Mensagem de sistema (ex.: alguem entrou no grupo)."
+            "description": "Mensagem de sistema (ex.: alguém entrou no grupo)."
           },
           "event_type": {
             "type": [
@@ -6692,7 +6692,7 @@
       },
       "ChatDetail": {
         "type": "object",
-        "description": "Detalhe da conversa, com a ultima mensagem.",
+        "description": "Detalhe da conversa, com a última mensagem.",
         "properties": {
           "id": {
             "type": [
@@ -6713,21 +6713,21 @@
               "string",
               "null"
             ],
-            "description": "Data/hora da ultima atividade (ISO 8601)."
+            "description": "Data/hora da última atividade (ISO 8601)."
           },
           "unread_count": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "Mensagens nao lidas."
+            "description": "Mensagens não lidas."
           },
           "archived": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "1 se a conversa esta arquivada, 0 caso contrario."
+            "description": "1 se a conversa está arquivada, 0 caso contrário."
           },
           "attendee_provider_id": {
             "type": [
@@ -6741,7 +6741,7 @@
               "boolean",
               "null"
             ],
-            "description": "Se a conversa nao aceita resposta."
+            "description": "Se a conversa não aceita resposta."
           },
           "pinned": {
             "type": [
@@ -6750,7 +6750,7 @@
             ]
           },
           "muted_until": {
-            "description": "Silenciada ate (quando houver)."
+            "description": "Silenciada até (quando houver)."
           },
           "last_message": {
             "oneOf": [
@@ -6790,7 +6790,7 @@
               "boolean",
               "null"
             ],
-            "description": "`true` para voce mesmo."
+            "description": "`true` para você mesmo."
           },
           "hidden": {
             "type": [
@@ -6832,7 +6832,7 @@
       },
       "SearchResult": {
         "type": "object",
-        "description": "Um resultado de busca. `type` diz o que e: `PEOPLE` (pessoa, com `id` = `provider_id`), `COMPANY` (empresa) ou, na busca de posts, um Post.",
+        "description": "Um resultado de busca. `type` diz o que é: `PEOPLE` (pessoa, com `id` = `provider_id`), `COMPANY` (empresa) ou, na busca de posts, um Post.",
         "properties": {
           "type": {
             "type": [
@@ -6918,10 +6918,10 @@
               "string",
               "null"
             ],
-            "description": "Empresas: descricao."
+            "description": "Empresas: descrição."
           },
           "headcount": {
-            "description": "Empresas: faixa de funcionarios."
+            "description": "Empresas: faixa de funcionários."
           },
           "public_profile_url": {
             "type": [
@@ -7023,7 +7023,7 @@
       },
       "SearchRequest": {
         "type": "object",
-        "description": "Informe `category` e os filtros, OU `url` com uma busca feita no LinkedIn. Filtros por lista (`location`, `industry`, `company`, `school`...) recebem ids de `GET /v1/search/parameters`. Cada categoria aceita so os filtros dela: pessoas `keywords`, `industry`, `location`, `profile_language`, `network_distance`, `company`, `past_company`, `school`, `service`, `connections_of`, `followers_of`, `open_to`, `advanced_keywords`; empresas `keywords`, `industry`, `location`, `has_job_offers`, `headcount`, `network_distance`; posts `keywords`, `sort_by`, `date_posted`, `content_type`, `posted_by`, `mentioning`, `author`. Filtro fora da lista da categoria: `400 unknown_filter` (com `filter`). Categoria ausente ou outra: `invalid_category`. Valor que o LinkedIn recusa: `400 invalid_request` (com `reason`). Com `?cursor=` o corpo e ignorado: a busca original segue dentro do cursor.",
+        "description": "Informe `category` e os filtros, OU `url` com uma busca feita no LinkedIn. Filtros por lista (`location`, `industry`, `company`, `school`...) recebem ids de `GET /v1/search/parameters`. Cada categoria aceita só os filtros dela: pessoas `keywords`, `industry`, `location`, `profile_language`, `network_distance`, `company`, `past_company`, `school`, `service`, `connections_of`, `followers_of`, `open_to`, `advanced_keywords`; empresas `keywords`, `industry`, `location`, `has_job_offers`, `headcount`, `network_distance`; posts `keywords`, `sort_by`, `date_posted`, `content_type`, `posted_by`, `mentioning`, `author`. Filtro fora da lista da categoria: `400 unknown_filter` (com `filter`). Categoria ausente ou outra: `invalid_category`. Valor que o LinkedIn recusa: `400 invalid_request` (com `reason`). Com `?cursor=` o corpo é ignorado: a busca original segue dentro do cursor.",
         "properties": {
           "category": {
             "type": "string",
@@ -7032,7 +7032,7 @@
               "companies",
               "posts"
             ],
-            "description": "Obrigatorio quando nao ha `url`."
+            "description": "Obrigatório quando não há `url`."
           },
           "keywords": {
             "type": "string"
@@ -7081,7 +7081,7 @@
                 3
               ]
             },
-            "description": "Grau de conexao."
+            "description": "Grau de conexão."
           },
           "profile_language": {
             "type": "array",
@@ -7113,7 +7113,7 @@
           },
           "headcount": {
             "type": "array",
-            "description": "Empresas: faixas de funcionarios.",
+            "description": "Empresas: faixas de funcionários.",
             "items": {
               "type": "object",
               "properties": {
@@ -7128,7 +7128,7 @@
           },
           "has_job_offers": {
             "type": "boolean",
-            "description": "Empresas: so as que tem vagas abertas."
+            "description": "Empresas: só as que têm vagas abertas."
           },
           "sort_by": {
             "type": "string",
@@ -7140,7 +7140,7 @@
           },
           "url": {
             "type": "string",
-            "description": "Alternativa aos filtros: URL https de uma busca feita em www.linkedin.com, nos caminhos `/search/results/people/`, `/search/results/companies/` ou `/search/results/content/`. Ate 2048 caracteres; outra coisa: `invalid_search_url`.",
+            "description": "Alternativa aos filtros: URL https de uma busca feita em www.linkedin.com, nos caminhos `/search/results/people/`, `/search/results/companies/` ou `/search/results/content/`. Até 2048 caracteres; outra coisa: `invalid_search_url`.",
             "maxLength": 2048
           },
           "service": {
@@ -7150,7 +7150,7 @@
               "type": "string",
               "pattern": "^\\d+$"
             },
-            "description": "Pessoas: servicos oferecidos (ids de SERVICE)."
+            "description": "Pessoas: serviços oferecidos (ids de SERVICE)."
           },
           "connections_of": {
             "type": "array",
@@ -7158,7 +7158,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Pessoas: conexoes destas pessoas (ids de CONNECTIONS)."
+            "description": "Pessoas: conexões destas pessoas (ids de CONNECTIONS)."
           },
           "followers_of": {
             "type": "array",
@@ -7177,7 +7177,7 @@
                 "boardMember"
               ]
             },
-            "description": "Pessoas: abertas a trabalho voluntario (`proBono`) ou a conselho (`boardMember`)."
+            "description": "Pessoas: abertas a trabalho voluntário (`proBono`) ou a conselho (`boardMember`)."
           },
           "content_type": {
             "type": "string",
@@ -7189,7 +7189,7 @@
               "documents",
               "jobs"
             ],
-            "description": "Posts: tipo de conteudo."
+            "description": "Posts: tipo de conteúdo."
           },
           "posted_by": {
             "type": "object",
@@ -7202,11 +7202,11 @@
               },
               "first_connections": {
                 "type": "boolean",
-                "description": "Suas conexoes."
+                "description": "Suas conexões."
               },
               "people_you_follow": {
                 "type": "boolean",
-                "description": "Quem voce segue."
+                "description": "Quem você segue."
               },
               "member": {
                 "type": "array",
@@ -7337,7 +7337,7 @@
               "string",
               "null"
             ],
-            "description": "Texto da mensagem (`null` quando so anexo)."
+            "description": "Texto da mensagem (`null` quando só anexo)."
           },
           "attendee_provider_id": {
             "type": [
@@ -7364,7 +7364,7 @@
       },
       "WebhookMessageReceived": {
         "type": "object",
-        "description": "Mensagem nova numa conversa da conta. Inclui as mensagens que a PROPRIA conta enviou (pela API ou pelo LinkedIn): o evento nao traz um campo que diga quem enviou alem de `attendee_provider_id`. Para ignorar as suas, compare `attendee_provider_id` com o `provider_id` de `GET /v1/me`.",
+        "description": "Mensagem nova numa conversa da conta. Inclui as mensagens que a PRÓPRIA conta enviou (pela API ou pelo LinkedIn): o evento não traz um campo que diga quem enviou além de `attendee_provider_id`. Para ignorar as suas, compare `attendee_provider_id` com o `provider_id` de `GET /v1/me`.",
         "required": [
           "type",
           "data"
@@ -7496,7 +7496,7 @@
       },
       "WebhookMessageReaction": {
         "type": "object",
-        "description": "Alguem reagiu a uma mensagem.",
+        "description": "Alguém reagiu a uma mensagem.",
         "required": [
           "type",
           "data"
@@ -7736,7 +7736,7 @@
       },
       "WebhookRelationNew": {
         "type": "object",
-        "description": "Um convite foi aceito e a pessoa virou conexao. Nao e em tempo real: o LinkedIn e consultado em intervalos, e o evento pode chegar horas depois do aceite.",
+        "description": "Um convite foi aceito e a pessoa virou conexão. Não é em tempo real: o LinkedIn é consultado em intervalos, e o evento pode chegar horas depois do aceite.",
         "required": [
           "type",
           "data"
@@ -7769,7 +7769,7 @@
               "string",
               "null"
             ],
-            "description": "Link de uso unico para reconectar o LinkedIn. `null` quando nao foi possivel gerar: reconecte pelo painel."
+            "description": "Link de uso único para reconectar o LinkedIn. `null` quando não foi possível gerar: reconecte pelo painel."
           },
           "reconnect_expires_in_hours": {
             "type": [
@@ -7782,7 +7782,7 @@
       },
       "WebhookAccountDisconnected": {
         "type": "object",
-        "description": "A sessao do LinkedIn da conta caiu: as chamadas passam a responder `409 account_disconnected` ate reconectar. Repasse `reconnect_url` a quem e dono do LinkedIn.",
+        "description": "A sessão do LinkedIn da conta caiu: as chamadas passam a responder `409 account_disconnected` até reconectar. Repasse `reconnect_url` a quem é dono do LinkedIn.",
         "required": [
           "type",
           "data"
@@ -7812,7 +7812,7 @@
       },
       "WebhookAccountReconnected": {
         "type": "object",
-        "description": "A sessao do LinkedIn voltou. Se a assinatura estiver em atraso, as chamadas seguem com `402 account_paused` ate o pagamento.",
+        "description": "A sessão do LinkedIn voltou. Se a assinatura estiver em atraso, as chamadas seguem com `402 account_paused` até o pagamento.",
         "required": [
           "type",
           "data"
@@ -7830,7 +7830,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "Requisicao invalida: campo obrigatorio ausente, formato ou tamanho errado, JSON malformado, cursor invalido, `account_id` em formato errado (`invalid_account_id`) ou informado em dois lugares com valores diferentes (`account_id_conflict`), ou filtro recusado pelo LinkedIn (`invalid_request`, com `reason`). A tabela de erros da introducao lista todos os codigos.",
+        "description": "Requisição inválida: campo obrigatório ausente, formato ou tamanho errado, JSON malformado, cursor inválido, `account_id` em formato errado (`invalid_account_id`) ou informado em dois lugares com valores diferentes (`account_id_conflict`), ou filtro recusado pelo LinkedIn (`invalid_request`, com `reason`). A tabela de erros da introdução lista todos os códigos.",
         "content": {
           "application/json": {
             "schema": {
@@ -7891,7 +7891,7 @@
         }
       },
       "Unauthorized": {
-        "description": "Chave ausente, invalida ou revogada.",
+        "description": "Chave ausente, inválida ou revogada.",
         "content": {
           "application/json": {
             "schema": {
@@ -7913,7 +7913,7 @@
         }
       },
       "AccountPaused": {
-        "description": "Sua conta esta pausada porque o pagamento da assinatura esta em atraso. Ela volta sozinha assim que o Pix for confirmado.",
+        "description": "Sua conta está pausada porque o pagamento da assinatura está em atraso. Ela volta sozinha assim que o Pix for confirmado.",
         "content": {
           "application/json": {
             "schema": {
@@ -7926,7 +7926,7 @@
         }
       },
       "AccountNotReady": {
-        "description": "Sua chave e valida, mas nao ha LinkedIn ativo na conta: ou a sessao caiu (`account_disconnected`, reconecte pelo painel) ou nenhum LinkedIn foi conectado ainda (`linkedin_not_connected`).",
+        "description": "Sua chave é válida, mas não há LinkedIn ativo na conta: ou a sessão caiu (`account_disconnected`, reconecte pelo painel) ou nenhum LinkedIn foi conectado ainda (`linkedin_not_connected`).",
         "content": {
           "application/json": {
             "schema": {
@@ -7948,10 +7948,10 @@
         }
       },
       "RateLimited": {
-        "description": "Limite diario da acao atingido, ou teto de tentativas do dia (`reason: too_many_attempts`). Aguarde a virada da janela (header `Retry-After` traz os segundos restantes).",
+        "description": "Limite diário da ação atingido, ou teto de tentativas do dia (`reason: too_many_attempts`). Aguarde a virada da janela (header `Retry-After` traz os segundos restantes).",
         "headers": {
           "Retry-After": {
-            "description": "Segundos ate a proxima janela.",
+            "description": "Segundos até a próxima janela.",
             "schema": {
               "type": "integer"
             }
@@ -7972,7 +7972,7 @@
         }
       },
       "UpstreamError": {
-        "description": "A API esta no ar, mas o LinkedIn recusou ou falhou a operacao. `upstream_status` traz o status recebido e, quando o LinkedIn informa o motivo, `reason` traz o codigo (ex.: `cannot_resend_yet` quando o limite de convites do proprio LinkedIn foi atingido, `user_unreachable` quando a pessoa nao pode receber mensagem sua).",
+        "description": "A API está no ar, mas o LinkedIn recusou ou falhou a operação. `upstream_status` traz o status recebido e, quando o LinkedIn informa o motivo, `reason` traz o código (ex.: `cannot_resend_yet` quando o limite de convites do próprio LinkedIn foi atingido, `user_unreachable` quando a pessoa não pode receber mensagem sua).",
         "content": {
           "application/json": {
             "schema": {
@@ -7987,7 +7987,7 @@
         }
       },
       "NotFound": {
-        "description": "O recurso informado nao existe para a sua conta (id inexistente ou de outra conta).",
+        "description": "O recurso informado não existe para a sua conta (id inexistente ou de outra conta).",
         "content": {
           "application/json": {
             "schema": {
@@ -8000,7 +8000,7 @@
         }
       },
       "NotFoundProfile": {
-        "description": "O perfil informado nao existe.",
+        "description": "O perfil informado não existe.",
         "content": {
           "application/json": {
             "schema": {
@@ -8013,7 +8013,7 @@
         }
       },
       "NotFoundResource": {
-        "description": "O recurso nao existe ou nao pertence a sua conta (as duas situacoes respondem igual).",
+        "description": "O recurso não existe ou não pertence à sua conta (as duas situações respondem igual).",
         "content": {
           "application/json": {
             "schema": {
@@ -8040,10 +8040,10 @@
         }
       },
       "InboxLimited": {
-        "description": "Teto contra abuso da leitura da caixa de entrada atingido (5000 leituras por dia; 500 downloads de anexo por dia). Nao e limite diario de acao: nenhum uso normal alcanca. Volta na virada do dia (header `Retry-After`).",
+        "description": "Teto contra abuso da leitura da caixa de entrada atingido (5000 leituras por dia; 500 downloads de anexo por dia). Não é limite diário de ação: nenhum uso normal alcança. Volta na virada do dia (header `Retry-After`).",
         "headers": {
           "Retry-After": {
-            "description": "Segundos ate a proxima janela.",
+            "description": "Segundos até a próxima janela.",
             "schema": {
               "type": "integer"
             }
@@ -8065,7 +8065,7 @@
         }
       },
       "InternalError": {
-        "description": "Falha do nosso lado (`internal_error`), ou o controle de limites esta indisponivel (`rate_limit_unavailable`): nesse caso a chamada e recusada antes de tocar o LinkedIn. Tente de novo em instantes.",
+        "description": "Falha do nosso lado (`internal_error`), ou o controle de limites está indisponível (`rate_limit_unavailable`): nesse caso a chamada é recusada antes de tocar o LinkedIn. Tente de novo em instantes.",
         "content": {
           "application/json": {
             "schema": {
@@ -8132,7 +8132,7 @@
           "Webhooks"
         ],
         "summary": "Mensagem nova (message.received)",
-        "description": "Mensagem nova numa conversa da conta. Inclui as mensagens que a PROPRIA conta enviou (pela API ou pelo LinkedIn): o evento nao traz um campo que diga quem enviou alem de `attendee_provider_id`. Para ignorar as suas, compare `attendee_provider_id` com o `provider_id` de `GET /v1/me`.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "description": "Mensagem nova numa conversa da conta. Inclui as mensagens que a PRÓPRIA conta enviou (pela API ou pelo LinkedIn): o evento não traz um campo que diga quem enviou além de `attendee_provider_id`. Para ignorar as suas, compare `attendee_provider_id` com o `provider_id` de `GET /v1/me`.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_message_received",
         "parameters": [
           {
@@ -8190,7 +8190,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8202,7 +8202,7 @@
           "Webhooks"
         ],
         "summary": "Mensagem lida (message.read)",
-        "description": "A mensagem foi lida.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "description": "A mensagem foi lida.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_message_read",
         "parameters": [
           {
@@ -8257,7 +8257,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8268,8 +8268,8 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "Reacao a mensagem (message.reaction)",
-        "description": "Alguem reagiu a uma mensagem.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "summary": "Reação à mensagem (message.reaction)",
+        "description": "Alguém reagiu a uma mensagem.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_message_reaction",
         "parameters": [
           {
@@ -8327,7 +8327,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8339,7 +8339,7 @@
           "Webhooks"
         ],
         "summary": "Mensagem editada (message.edited)",
-        "description": "Uma mensagem foi editada.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "description": "Uma mensagem foi editada.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_message_edited",
         "parameters": [
           {
@@ -8395,7 +8395,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8407,7 +8407,7 @@
           "Webhooks"
         ],
         "summary": "Mensagem apagada (message.deleted)",
-        "description": "Uma mensagem foi apagada.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "description": "Uma mensagem foi apagada.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_message_deleted",
         "parameters": [
           {
@@ -8462,7 +8462,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8474,7 +8474,7 @@
           "Webhooks"
         ],
         "summary": "Mensagem entregue (message.delivered)",
-        "description": "A mensagem foi entregue.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "description": "A mensagem foi entregue.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_message_delivered",
         "parameters": [
           {
@@ -8529,7 +8529,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8540,8 +8540,8 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "Conexao nova (relation.new)",
-        "description": "Um convite foi aceito e a pessoa virou conexao. Nao e em tempo real: o LinkedIn e consultado em intervalos, e o evento pode chegar horas depois do aceite.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "summary": "Conexão nova (relation.new)",
+        "description": "Um convite foi aceito e a pessoa virou conexão. Não é em tempo real: o LinkedIn é consultado em intervalos, e o evento pode chegar horas depois do aceite.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_relation_new",
         "parameters": [
           {
@@ -8598,7 +8598,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8609,8 +8609,8 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "Conexao caiu (account.disconnected)",
-        "description": "A sessao do LinkedIn da conta caiu: as chamadas passam a responder `409 account_disconnected` ate reconectar. Repasse `reconnect_url` a quem e dono do LinkedIn.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "summary": "Conexão caiu (account.disconnected)",
+        "description": "A sessão do LinkedIn da conta caiu: as chamadas passam a responder `409 account_disconnected` até reconectar. Repasse `reconnect_url` a quem é dono do LinkedIn.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_account_disconnected",
         "parameters": [
           {
@@ -8664,7 +8664,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []
@@ -8675,8 +8675,8 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "Conexao voltou (account.reconnected)",
-        "description": "A sessao do LinkedIn voltou. Se a assinatura estiver em atraso, as chamadas seguem com `402 account_paused` ate o pagamento.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em ate 5 segundos; veja **Webhooks** na introducao para assinatura e novas tentativas.",
+        "summary": "Conexão voltou (account.reconnected)",
+        "description": "A sessão do LinkedIn voltou. Se a assinatura estiver em atraso, as chamadas seguem com `402 account_paused` até o pagamento.\n\nEntregue como POST JSON na URL do webhook. Responda 2xx em até 5 segundos; veja **Webhooks** na introdução para assinatura e novas tentativas.",
         "operationId": "webhook_account_reconnected",
         "parameters": [
           {
@@ -8728,7 +8728,7 @@
         },
         "responses": {
           "200": {
-            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que nao e seguido) vira nova tentativa."
+            "description": "Qualquer 2xx confirma a entrega. Outro status (ou 3xx, que não é seguido) vira nova tentativa."
           }
         },
         "security": []

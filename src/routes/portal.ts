@@ -402,7 +402,7 @@ portal.post('/key', async (c) => {
       ok: true,
       data: {
         api_key: apiKey,
-        note: 'Guarde agora: este valor nao sera exibido de novo. Chaves anteriores desta conta foram revogadas.',
+        note: 'Guarde agora: este valor não será exibido de novo. Chaves anteriores desta conta foram revogadas.',
       },
     });
   } finally {
@@ -453,7 +453,7 @@ portal.post('/webhooks', async (c) => {
     data: {
       ...criado.webhook,
       secret: criado.secret,
-      note: 'Guarde o secret agora: ele assina cada evento (X-Webhook-Signature) e nao sera exibido de novo.',
+      note: 'Guarde o secret agora: ele assina cada evento (X-Webhook-Signature) e não será exibido de novo.',
     },
   });
 });
@@ -495,7 +495,7 @@ portal.put('/webhook', async (c) => {
     data: {
       url,
       secret,
-      note: 'Guarde o secret agora: ele assina cada evento (X-Webhook-Signature) e nao sera exibido de novo.',
+      note: 'Guarde o secret agora: ele assina cada evento (X-Webhook-Signature) e não será exibido de novo.',
     },
   });
 });
