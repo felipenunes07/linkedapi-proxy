@@ -23,6 +23,7 @@ import { selfservice } from './routes/selfservice';
 import { admin } from './routes/admin';
 import { portal } from './routes/portal';
 import { contas } from './routes/contas';
+import { mcp } from './routes/mcp';
 import { comContaSelecionavel } from './lib/openapiContas';
 import {
   conciliarContasSumidas,
@@ -389,6 +390,14 @@ v1.route('/', linkedin);
 // propria (so a chave), para responder mesmo com a conta da chave caida.
 app.route('/v1/accounts', contas);
 app.route('/v1', v1);
+
+// Servidor MCP (auditoria B4): ferramentas geradas da mesma spec servida, e
+// cada chamada de ferramenta volta para este app como request comum ao /v1
+// (mesma auth, conta, limite e projecao). Ver routes/mcp.ts.
+app.route(
+  '/mcp',
+  mcp((req, env, ctx) => app.fetch(req, env, ctx), spec),
+);
 
 // Cron do Worker (wrangler.jsonc, "triggers"): faxina de checkouts abandonados.
 // Object.assign mantem o app (app.request nos testes) e acrescenta o handler
