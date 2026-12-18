@@ -216,7 +216,6 @@ checkout.post('/', async (c) => {
   if (period === 'annual' && (provedor !== 'cakto' || !anualDisponivel(c.env))) {
     return c.json({ error: 'annual_unavailable' }, 409);
   }
-  if (provedor === 'cakto' && seat_token !== undefined) return c.json({ error: 'extra_seat_unavailable' }, 400);
 
   // F2.25: Pix Automatico (padrao) ou cartao recorrente no checkout HOSPEDADO
   // do Asaas. Qualquer outro valor e recusado antes de tocar em qualquer coisa.
