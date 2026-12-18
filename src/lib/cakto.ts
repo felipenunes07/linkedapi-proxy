@@ -132,6 +132,24 @@ export async function cancelarAssinatura(env: Env, id: string): Promise<boolean>
   return res.ok;
 }
 
+// Doc (orders/retrieve): estado do pedido e quando foi pago. O prazo do
+// reembolso sai daqui, nao do nosso banco.
+export async function pedido(env: Env, id: string): Promise<{ status: string; paidAt: string | null } | null> {
+  const res = await caktoFetch(env, `/public_api/orders/${encodeURIComponent(id)}/`);
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => ({}))) as { status?: unknown; paidAt?: unknown };
+  if (typeof data.status !== 'string') return null;
+  return { status: data.status, paidAt: typeof data.paidAt === 'string' ? data.paidAt : null };
+}
+
+// Doc (orders/refund): pede o reembolso total, sem corpo. A Cakto so solicita;
+// o webhook `refund` chega quando a adquirente confirma.
+export async function reembolsarPedido(env: Env, id: string): Promise<boolean> {
+  const res = await caktoFetch(env, `/public_api/orders/${encodeURIComponent(id)}/refund/`, { method: 'POST' });
+  if (!res.ok) console.error(`cakto_refund_failed:${res.status}`);
+  return res.ok;
+}
+
 // Doc (subscriptions/retrieve): next_payment_date da assinatura.
 export async function proximaCobranca(env: Env, id: string): Promise<string | null> {
   const res = await caktoFetch(env, `/public_api/subscriptions/${encodeURIComponent(id)}/`);

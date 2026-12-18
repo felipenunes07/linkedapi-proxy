@@ -9,6 +9,7 @@ import { emailValido } from '../lib/documento';
 import { emailConfigured } from '../lib/email';
 import { updateCustomerEmail } from '../lib/asaas';
 import { provedorDoVinculo } from '../lib/pagamentos';
+import * as cakto from '../lib/cakto';
 import { ofertaParaRetorno, iniciarRetorno } from '../lib/retornoCakto';
 import { isValidWebhookUrl } from './selfservice';
 import {
@@ -37,7 +38,7 @@ import {
   parseKeyName,
   revokeKey,
 } from '../lib/chaves';
-import { assinaturaValendo, CAKTO_PAYMENT_PORTAL } from '../lib/billing';
+import { aplicarEfeitoDeAcesso, assinaturaValendo, CAKTO_PAYMENT_PORTAL } from '../lib/billing';
 import {
   resolvePortalToken,
   exchangeLinkToken,
@@ -812,6 +813,7 @@ interface AssinaturaRow {
   asaas_subscription_id: string | null;
   asaas_authorization_id: string | null;
   cakto_subscription_id: string | null;
+  cakto_order_id?: string | null;
   access_until: string | null;
   grace_until?: string | null;
   created_at: string;
@@ -827,9 +829,24 @@ function assinaturaDoTenant(env: Env, tenantId: string): Promise<AssinaturaRow[]
   return supabaseSelect<AssinaturaRow>(env, 'billing_subscriptions', {
     tenant_id: `eq.${tenantId}`,
     select:
-      'status,payment_method,provider,asaas_subscription_id,asaas_authorization_id,cakto_subscription_id,access_until,grace_until,created_at,billing_period,plan_price_brl',
+      'status,payment_method,provider,asaas_subscription_id,asaas_authorization_id,cakto_subscription_id,access_until,grace_until,created_at,billing_period,plan_price_brl,cakto_order_id',
     limit: '1',
   });
+}
+
+// Direito de arrependimento: 7 dias depois de pagar a primeira compra (o
+// pedido que abriu a assinatura, ou o da volta de quem cancelou). Ate quando
+// vale, ou null. Sem credencial da Cakto nao ha como reembolsar daqui.
+const PRAZO_REEMBOLSO_MS = 7 * 24 * 60 * 60 * 1000;
+
+async function prazoDeReembolso(env: Env, linha: AssinaturaRow): Promise<string | null> {
+  if (linha.provider !== 'cakto' || !linha.cakto_order_id) return null;
+  if (!(env.CAKTO_CLIENT_ID && env.CAKTO_CLIENT_SECRET)) return null;
+  const p = await cakto.pedido(env, linha.cakto_order_id).catch(() => null);
+  const pagoEm = Date.parse(p?.paidAt ?? '');
+  if (!p || p.status !== 'paid' || !Number.isFinite(pagoEm)) return null;
+  const ate = pagoEm + PRAZO_REEMBOLSO_MS;
+  return ate > Date.now() ? new Date(ate).toISOString() : null;
 }
 
 // O que a tela de assinatura mostra. Nenhum id do gateway sai daqui: so o que
@@ -872,6 +889,7 @@ portal.get('/subscription', async (c) => {
       can_reactivate: !!ofertaParaRetorno(c.env, linha),
       ...(gestaoHospedada && linha.status !== 'canceled' ? { management_url: CAKTO_PAYMENT_PORTAL } : {}),
       can_cancel: !gestaoHospedada && (linha.status === 'active' || linha.status === 'overdue'),
+      refund_until: await prazoDeReembolso(c.env, linha),
     },
   });
 });
@@ -923,6 +941,37 @@ portal.post('/cancel', async (c) => {
     ok: true,
     data: { status: 'canceled', access_until: linha.access_until },
   });
+});
+
+// Reembolso nos 7 dias. Ordem: primeiro a assinatura para de cobrar, depois o
+// pedido e reembolsado. Se o reembolso falhar, nao fica cobranca futura e o
+// cliente tenta de novo; o periodo pago segue valendo ate ele conseguir.
+portal.post('/refund', async (c) => {
+  const s = await gate(c);
+  if (s instanceof Response) return s;
+  if ((await bumpAttempts(c.env.RATE_LIMIT, attemptKey('portal-refund', s.tenantId))) > MAX_CANCEL_PER_TENANT) {
+    return c.json({ error: 'rate_limited' }, 429);
+  }
+
+  const linha = (await assinaturaDoTenant(c.env, s.tenantId))[0];
+  if (!linha || !(await prazoDeReembolso(c.env, linha))) {
+    return c.json({ error: 'refund_unavailable' }, 409);
+  }
+
+  if (linha.status !== 'canceled') {
+    if (!(await provedorDoVinculo(linha).cancelarRenovacao(c.env, linha))) {
+      console.error(`portal_refund_cancel_failed: ${s.tenantId}`);
+      return c.json({ error: 'billing_unavailable' }, 502);
+    }
+    await aplicarEfeitoDeAcesso(c.env, { tenant_id: s.tenantId, status: linha.status }, { tipo: 'cancelado' });
+  }
+
+  if (!(await cakto.reembolsarPedido(c.env, linha.cakto_order_id!).catch(() => false))) {
+    console.error(`portal_refund_failed: ${s.tenantId}`);
+    return c.json({ error: 'billing_unavailable' }, 502);
+  }
+  await aplicarEfeitoDeAcesso(c.env, { tenant_id: s.tenantId, status: 'canceled' }, { tipo: 'estornado' });
+  return c.json({ ok: true, data: { status: 'refunded' } });
 });
 
 // Sair: revoga a sessao usada. Com { "all": true }, revoga TODAS as
