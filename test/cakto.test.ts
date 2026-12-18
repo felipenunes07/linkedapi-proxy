@@ -832,6 +832,16 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     expect(db.billing[0]?.access_until).toBe(fim);
   });
 
+  it('aceita o site no dominio da PlugIn e ainda o endereco antigo', async () => {
+    const env = envCakto();
+    for (const origem of ['https://www.pluginapi.com.br', 'https://pluginapi.com.br', 'https://app.playbooklab.com.br']) {
+      const r = await app.request('/checkout/config', { headers: { Origin: origem } }, env);
+      expect(r.headers.get('Access-Control-Allow-Origin')).toBe(origem);
+    }
+    const fora = await app.request('/checkout/config', { headers: { Origin: 'https://pluginapi.com.br.evil.com' } }, env);
+    expect(fora.status).toBe(403);
+  });
+
   it('anuncia o preco total e reabre somente a oferta pendente original', async () => {
     const env = envCakto({ CAKTO_ANNUAL_OFFER_ID: 'anual', ANNUAL_PLAN_PRICE_BRL: '600' });
     const config = await app.request('/checkout/config', { headers: { Origin: 'https://app.playbooklab.com.br' } }, env);

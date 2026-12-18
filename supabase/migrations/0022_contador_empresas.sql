@@ -1,4 +1,4 @@
--- Migration 0021. Pagina de empresa ganha contador proprio (company_views).
+-- Migration 0022. Pagina de empresa ganha contador proprio (company_views).
 --
 -- Antes, abrir empresa consumia o limite de perfis (profile_views): enriquecer
 -- um lead (perfil + empresa) gastava 2 e a cota de 80 virava 40 leads por dia.

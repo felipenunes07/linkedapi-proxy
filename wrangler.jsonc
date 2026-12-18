@@ -25,7 +25,11 @@
   // Dominio proprio da API (F2.34). E o endereco que o cliente ve na
   // documentacao e copia no curl, e e para ele que os webhooks passam a
   // apontar: nao depende mais de qual conta hospeda o Worker.
-  "routes": [{ "pattern": "api.playbooklab.com.br", "custom_domain": true }],
+  "routes": [
+    { "pattern": "api.pluginapi.com.br", "custom_domain": true },
+    // Endereco antigo: chaves e integracoes de clientes ainda chamam por ele.
+    { "pattern": "api.playbooklab.com.br", "custom_domain": true }
+  ],
 
   // Faxina de checkouts abandonados (src/lib/limpeza.ts), de hora em hora.
   "triggers": {
@@ -40,7 +44,7 @@
     "CAKTO_MONTHLY_CHECKOUT_SLUG": "t3x5hmf_1488318",
     // Pagina do painel do cliente na landing (F2.20), hospedada na Vercel
     // (F2.26), no dominio proprio desde 2026-09-13 (F2.33).
-    "PORTAL_URL": "https://app.playbooklab.com.br/painel",
+    "PORTAL_URL": "https://www.pluginapi.com.br/painel",
     // Remetente dos e-mails transacionais (F2.20). NAO e segredo: vai no
     // cabecalho de todo e-mail que sai. So a RESEND_API_KEY e secret.
     // O endereco precisa ser do dominio verificado no Resend, e e para ele
