@@ -1,6 +1,6 @@
 import type { Env } from '../types';
 import { supabaseSelect, supabaseDelete, supabaseUpdate } from './supabase';
-import { listAccounts } from './unipile';
+import { deleteAccount, listAccounts } from './unipile';
 import {
   cancelCardCheckout,
   cancelPixAutomaticAuthorization,
@@ -196,8 +196,8 @@ export async function limparCheckoutsAbandonados(
 // Fim do periodo pago de quem cancelou (F2.37).
 //
 // Cancelar nao corta o acesso na hora: o cliente usa ate o fim do mes que ja
-// pagou (`access_until`). Passou disso, a conta PAUSA, nunca e apagada, mesma
-// regra da inadimplencia: se ele voltar a assinar, a conta volta com ele.
+// pagou (`access_until`). Passou disso, a conta PAUSA, mesma regra da
+// inadimplencia; 30 dias depois ela sai e a vaga volta (F2.45, abaixo).
 //
 // Roda no mesmo cron de hora em hora. Sem `access_until` (nunca pagou) nao ha
 // periodo a respeitar, e esse caso ja e tratado pela faxina de checkouts.
@@ -258,6 +258,90 @@ export async function pausarAcessosVencidos(env: Env): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
+// Vaga de quem cancelou (F2.45). A conta pausada continua existindo na origem,
+// que cobra por conta conectada, e continua contando em seatsInUse: sem isto
+// cada cancelamento prenderia uma vaga para sempre.
+//
+// 30 dias depois do fim do periodo pago a conta sai da origem e do nosso
+// banco. Se o cliente quiser voltar, fala com a gente e conecta de novo. O tenant,
+// a chave e o painel ficam: so a conta sai.
+//
+// Fail-safe: origem com erro mantem a linha (tenta de novo na proxima hora);
+// conta da origem ligada a outro tenant nao e apagada em lugar nenhum.
+// ---------------------------------------------------------------------------
+
+export const CARENCIA_VAGA_MS = 30 * 24 * 60 * 60 * 1000;
+// O cron divide 50 subrequests entre os jobs: aqui sao 2 buscas e, por conta
+// olhada, ate 3 (dono, origem, banco). No maximo 2 chamadas a origem e 6
+// contas olhadas por rodada: 2 + 6 + 2*2 = 12.
+const LOTE_ORIGEM = 2;
+const MAX_OLHADAS = 6;
+
+interface TenantRow {
+  tenant_id: string;
+}
+
+export async function liberarVagasDeCancelados(env: Env): Promise<number> {
+  const limite = new Date(Date.now() - CARENCIA_VAGA_MS).toISOString();
+  // A assinatura continua `canceled` depois que a vaga sai. Os mais recentes
+  // vem primeiro: os antigos, ja liberados, ficam no fim da lista.
+  const vencidos = await supabaseSelect<TenantRow>(env, 'billing_subscriptions', {
+    status: 'eq.canceled',
+    access_until: `lt.${limite}`,
+    select: 'tenant_id',
+    order: 'access_until.desc',
+    limit: '200',
+  });
+  if (vencidos.length === 0) return 0;
+  const contas = await supabaseSelect<ContaRow>(env, 'connected_accounts', {
+    tenant_id: `in.(${vencidos.map((v) => v.tenant_id).join(',')})`,
+    select: 'id,tenant_id,unipile_account_id',
+    limit: '50',
+  });
+  // Ordem sorteada: uma conta que a origem recusa sempre (ou compartilhada)
+  // nao pode ficar na frente de todas as outras toda hora.
+  embaralhar(contas);
+
+  let liberadas = 0;
+  let chamadas = 0;
+  for (const { id, tenant_id, unipile_account_id } of contas.slice(0, MAX_OLHADAS)) {
+    if (chamadas >= LOTE_ORIGEM) break;
+    try {
+      const donos = await supabaseSelect<TenantRow>(env, 'connected_accounts', {
+        unipile_account_id: `eq.${unipile_account_id}`,
+        select: 'tenant_id',
+      });
+      if (donos.some((d) => d.tenant_id !== tenant_id)) {
+        console.error(`vaga_conta_compartilhada: ${tenant_id}`);
+        continue;
+      }
+      chamadas += 1;
+      const res = await deleteAccount(env, unipile_account_id);
+      if (!res.ok && res.status !== 404) {
+        console.error(`vaga_origem_erro:${res.status} ${tenant_id}`);
+        continue;
+      }
+      await supabaseDelete(env, 'connected_accounts', {
+        id: `eq.${id}`,
+        tenant_id: `eq.${tenant_id}`,
+      });
+      liberadas += 1;
+      console.log(`vaga_liberada: ${tenant_id}`);
+    } catch (err) {
+      console.error(`vaga_erro: ${tenant_id} ${err instanceof Error ? err.message : 'erro'}`);
+    }
+  }
+  return liberadas;
+}
+
+function embaralhar<T>(lista: T[]): void {
+  for (let i = lista.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [lista[i], lista[j]] = [lista[j]!, lista[i]!];
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Contas que sumiram na origem (F2.40). Quando uma conta deixa de existir la,
 // nao chega webhook nenhum: o nosso banco continua dizendo "ativa", o painel
 // mostra tudo verde e a chave do cliente falha a cada chamada, sem explicacao
@@ -272,7 +356,7 @@ export async function pausarAcessosVencidos(env: Env): Promise<number> {
 // bem pior do que demorar uma hora a mais para perceber.
 // ---------------------------------------------------------------------------
 
-interface ContaAtivaRow {
+interface ContaRow {
   id: string;
   tenant_id: string;
   unipile_account_id: string;
@@ -313,7 +397,7 @@ export async function conciliarContasSumidas(env: Env): Promise<number> {
     itens.map((i) => i.id).filter((id): id is string => typeof id === 'string'),
   );
 
-  const nossas = await supabaseSelect<ContaAtivaRow>(env, 'connected_accounts', {
+  const nossas = await supabaseSelect<ContaRow>(env, 'connected_accounts', {
     status: 'eq.active',
     select: 'id,tenant_id,unipile_account_id',
     limit: '200',
