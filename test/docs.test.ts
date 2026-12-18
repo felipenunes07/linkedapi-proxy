@@ -101,7 +101,7 @@ describe('doc publica: nome, servidor e texto', () => {
     const spec = (await (await app.request('/openapi.json', {}, env)).json()) as {
       servers: Array<{ url: string }>;
     };
-    expect(spec.servers.map((s) => s.url)).toEqual(['https://api.playbooklab.com.br']);
+    expect(spec.servers.map((s) => s.url)).toEqual(['https://api.pluginapi.com.br']);
   });
 
   it('texto da spec e da pagina /docs com acento', async () => {
