@@ -20,6 +20,7 @@ interface BillingRow {
   cakto_ref?: string | null;
   cakto_subscription_id?: string | null;
   cakto_order_id?: string | null;
+  cakto_offer_id?: string | null;
   access_until?: string | null;
   grace_until?: string | null;
 }
@@ -97,7 +98,7 @@ vi.mock('../src/lib/supabase', () => ({
   supabaseInsert: vi.fn(async (_env: Env, table: string, row: Record<string, unknown>) => {
     if (table === 'tenants') {
       const id = `t-novo-${Object.keys(db.tenants).length}`;
-      db.tenants[id] = {};
+      db.tenants[id] = row;
       return [{ id }];
     }
     if (table === 'billing_subscriptions') {
@@ -115,6 +116,11 @@ vi.mock('../src/lib/portal', async (importOriginal) => ({
   createPortalToken: vi.fn(async () => ({ token: 'lk_portal_x', expiresAt: '2026-12-31T00:00:00Z' })),
   seatsInUse: vi.fn(async () => 0),
   portalUrl: vi.fn(() => 'https://site.example/painel'),
+  // Assento adicional: por padrao nenhum token vale; o teste do assento liga.
+  lerSeatToken: vi.fn(async () => null),
+  consumirSeatToken: vi.fn(async () => false),
+  resolvePortalToken: vi.fn(async () => ({ motivo: 'invalid' })),
+  garantirGrupo: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/lib/asaas', async (importOriginal) => ({
@@ -128,7 +134,13 @@ vi.mock('../src/lib/asaas', async (importOriginal) => ({
 
 import app from '../src/index';
 import { memoryKV } from './helpers';
-import { enviarBoasVindas } from '../src/lib/portal';
+import {
+  enviarBoasVindas,
+  lerSeatToken,
+  consumirSeatToken,
+  resolvePortalToken,
+  garantirGrupo,
+} from '../src/lib/portal';
 import { cancelSubscription } from '../src/lib/asaas';
 import { provedorDeVenda, provedorDoVinculo } from '../src/lib/pagamentos';
 import { pausarAcessosVencidos } from '../src/lib/limpeza';
@@ -834,14 +846,55 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
     expect(db.billing).toHaveLength(1);
   });
 
-  it('recusa oferta incompleta, periodo desconhecido e assento adicional antes de criar uma venda', async () => {
+  it('recusa oferta incompleta e periodo desconhecido antes de criar uma venda', async () => {
     const env = envCakto({ CAKTO_ANNUAL_OFFER_ID: 'anual' });
     const config = await app.request('/checkout/config', {}, env);
     expect(await config.json()).toEqual({ data: { provider: 'cakto', annual: false, annual_price: null } });
     expect((await postCheckout(env, { ...PEDIDO, period: 'annual' })).status).toBe(409);
     expect((await postCheckout(env, { ...PEDIDO, period: 'weekly' })).status).toBe(400);
-    expect((await postCheckout(env, { ...PEDIDO, seat_token: 'seat' })).status).toBe(400);
     expect(db.billing).toHaveLength(0);
+  });
+
+  // Conta adicional pela Cakto: cada conta extra e uma assinatura propria na
+  // Cakto (a Cakto nao muda valor de assinatura existente), mas o assento
+  // nasce no GRUPO de quem pediu no painel, como no Asaas (F2.29/F2.31).
+  it('assento adicional: nasce no grupo de quem pediu, abre o link da Cakto e ativa pelo callback', async () => {
+    const SEAT = `lk_seat_${'c'.repeat(64)}`;
+    const SESSAO = `lk_portal_${'e'.repeat(64)}`;
+    vi.mocked(lerSeatToken).mockResolvedValueOnce({ tenantId: 'tenant-origem', groupId: 'tenant-origem' });
+    vi.mocked(resolvePortalToken).mockResolvedValueOnce({ session: { tenantId: 'tenant-origem' } } as never);
+    vi.mocked(consumirSeatToken).mockResolvedValueOnce(true);
+    const res = await app.request(
+      '/checkout',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'CF-Connecting-IP': '203.0.113.9', 'X-PORTAL-TOKEN': SESSAO },
+        body: JSON.stringify({ ...PEDIDO, seat_token: SEAT }),
+      },
+      envCakto(),
+    );
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as { data: { checkout_url: string; method: string } };
+    expect(data.method).toBe('cakto');
+    const ref = new URL(data.checkout_url).searchParams.get('callback')!;
+
+    const [novo] = Object.entries(db.tenants);
+    expect(novo?.[1]).toMatchObject({ group_id: 'tenant-origem' });
+    expect(consumirSeatToken).toHaveBeenCalledWith(expect.anything(), SEAT);
+    expect(garantirGrupo).toHaveBeenCalledWith(expect.anything(), 'tenant-origem', 'tenant-origem');
+    expect(db.billing).toEqual([expect.objectContaining({ tenant_id: novo?.[0], cakto_ref: ref, status: 'pending' })]);
+
+    await postCakto(eventoCakto('purchase_approved', { callback: ref, id: 'ord_extra', offer: { id: db.billing[0]!.cakto_offer_id } }));
+    expect(db.billing[0]?.status).toBe('active');
+  });
+
+  it('assento adicional sem a sessao do painel que gerou o token: 401, nada criado', async () => {
+    vi.mocked(lerSeatToken).mockResolvedValueOnce({ tenantId: 'tenant-origem', groupId: 'tenant-origem' });
+    const res = await postCheckout(envCakto(), { ...PEDIDO, seat_token: `lk_seat_${'c'.repeat(64)}` });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'invalid_seat_token' });
+    expect(db.billing).toHaveLength(0);
+    expect(Object.keys(db.tenants)).toHaveLength(0);
   });
 
   it('o mesmo comprador tentando de novo recebe o MESMO link, sem tenant novo', async () => {
