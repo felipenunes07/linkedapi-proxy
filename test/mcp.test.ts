@@ -114,7 +114,7 @@ describe('MCP: protocolo', () => {
     expect(r.id).toBe(1);
     expect(r.result?.protocolVersion).toBe('2025-03-26');
     expect(r.result?.capabilities).toEqual({ tools: {} });
-    expect((r.result?.serverInfo as { name: string }).name).toBe('playbook-api');
+    expect((r.result?.serverInfo as { name: string }).name).toBe('plugin');
   });
 
   it('initialize com versao desconhecida responde a mais nova suportada', async () => {

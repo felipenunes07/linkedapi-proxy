@@ -29,7 +29,7 @@ export async function processarCarencia(env: Env): Promise<void> {
       });
       const to = tenant?.contact_email;
       if (!to) continue;
-      const subject = 'Pagamento pendente da LinkedAPI';
+      const subject = 'Pagamento pendente da PlugIn';
       const text = `Seu pagamento está pendente. Seu acesso será pausado em ${dias} ${dias === 1 ? 'dia' : 'dias'}. Regularize a assinatura na Cakto.`;
       if (await sendEmail(env, {
         to, subject, text: `${text} ${CAKTO_PAYMENT_PORTAL}`,

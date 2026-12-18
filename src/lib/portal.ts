@@ -481,7 +481,7 @@ function emailHtml(e: EmailDeAcesso): string {
     .join('');
   return `<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:16px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif">
 <div style="max-width:520px;margin:8px auto;background:#ffffff;border-radius:12px;padding:28px">
-<p style="font-size:14px;font-weight:bold;color:#0F2736;margin:0 0 18px">Playbook API</p>
+<p style="font-size:14px;font-weight:bold;color:#0F2736;margin:0 0 18px">PlugIn</p>
 <h1 style="font-size:20px;color:#0F2736;margin:0 0 12px">${e.titulo}</h1>
 <p style="font-size:15px;color:#333333;line-height:1.5;margin:0">${e.texto}</p>
 <p style="margin:26px 0"><a href="${e.link}" style="background:#DDDF4C;color:#0F2736;padding:13px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">${e.botao}</a></p>
@@ -536,7 +536,7 @@ export async function enviarBoasVindas(env: Env, tenantId: string): Promise<void
         to: email,
         subject: 'Pagamento confirmado: conecte seu LinkedIn',
         text:
-          'Seu pagamento da Playbook API foi confirmado.\n\n' +
+          'Seu pagamento da PlugIn foi confirmado.\n\n' +
           'Abra o painel para conectar seu LinkedIn e gerar sua chave de API:\n' +
           `${link}\n\n` +
           'Este link é pessoal, funciona uma única vez e vale por 72 horas. ' +
@@ -625,9 +625,9 @@ export async function enviarLinkDeAcesso(env: Env, email: string): Promise<void>
       : '';
   const ok = await sendEmail(env, {
     to: email,
-    subject: 'Seu link de acesso à Playbook API',
+    subject: 'Seu link de acesso à PlugIn',
     text:
-      'Aqui está o link para entrar no seu painel da Playbook API:\n' +
+      'Aqui está o link para entrar no seu painel da PlugIn:\n' +
       `${principal}${extras}\n\n` +
       'Este link é pessoal, funciona uma única vez e vale por 30 minutos. ' +
       'Se você não pediu este e-mail, pode ignorar.',
@@ -636,7 +636,7 @@ export async function enviarLinkDeAcesso(env: Env, email: string): Promise<void>
       texto:
         links.length > 1
           ? 'Aqui está o link para entrar no painel da sua conta mais recente.'
-          : 'Aqui está o link para entrar no seu painel da Playbook API.',
+          : 'Aqui está o link para entrar no seu painel da PlugIn.',
       link: principal,
       botao: 'Entrar no painel',
       validade: '30 minutos',

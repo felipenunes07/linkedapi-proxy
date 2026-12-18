@@ -24,7 +24,7 @@ const VERSOES = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
 const VERSAO_PADRAO = '2025-06-18';
 
 const INSTRUCOES =
-  'Playbook API: automacao do LinkedIn da sua conta. Comece por list_chats (conversas e chat_id) ' +
+  'PlugIn: automacao do LinkedIn da sua conta. Comece por list_chats (conversas e chat_id) ' +
   'ou get_me. Enviar convite e mensagem consome o limite diario da conta. ' +
   'Com mais de uma conta, list_accounts mostra o account_id de cada uma.';
 
@@ -96,7 +96,7 @@ export function mcp(despachar: Despachante, spec: unknown) {
         return rpcResultado(c, id, {
           protocolVersion: typeof pedida === 'string' && VERSOES.has(pedida) ? pedida : VERSAO_PADRAO,
           capabilities: { tools: {} },
-          serverInfo: { name: 'playbook-api', version: '1.0.0' },
+          serverInfo: { name: 'plugin', version: '1.0.0' },
           instructions: INSTRUCOES,
         });
       }

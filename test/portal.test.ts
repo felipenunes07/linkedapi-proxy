@@ -1294,7 +1294,7 @@ describe('e-mail de acesso: texto revisado (auditoria 2026-12-17)', () => {
     await req('/portal/login', { method: 'POST', body: { email: 'a@example.com' } });
     await vi.waitFor(() => expect(sendEmail).toHaveBeenCalledTimes(1));
     const msg = vi.mocked(sendEmail).mock.calls[0]![1];
-    expect(msg.subject).toBe('Seu link de acesso à Playbook API');
+    expect(msg.subject).toBe('Seu link de acesso à PlugIn');
     for (const parte of [msg.text, msg.html]) {
       expect(parte).toContain('Este link é pessoal, funciona uma única vez');
       expect(parte).toContain('Se você não pediu este e-mail');
