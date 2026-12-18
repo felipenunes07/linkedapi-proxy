@@ -1,8 +1,7 @@
 import { Hono } from 'hono';
 import type { Env, Variables } from '../types';
-import { supabaseInsert, supabaseUpdate } from '../lib/supabase';
-import { hashApiKey } from '../lib/hash';
-import { randomHex32 } from '../lib/random';
+import { supabaseSelect, supabaseUpdate } from '../lib/supabase';
+import { DEFAULT_KEY_NAME, emitirChave } from '../lib/chaves';
 import { deleteLegacy, getLegacyUrl, putLegacy } from '../lib/clientWebhooks';
 
 // Self-service do tenant (fase 2). Montado DENTRO de /v1, ou seja, atras do
@@ -30,23 +29,26 @@ export const selfservice = new Hono<{ Bindings: Env; Variables: Variables }>();
 selfservice.post('/keys/rotate', async (c) => {
   const tenant = c.get('tenant');
   const donoDaChave = tenant.keyTenantId;
+  const daUsada = { key_hash: `eq.${tenant.keyHash}`, tenant_id: `eq.${donoDaChave}` };
 
-  const apiKey = `lk_live_${randomHex32()}`;
-  const keyHash = await hashApiKey(apiKey);
+  // A nova herda nome e validade da usada (F2.47): rotacionar a chave do
+  // "n8n" continua sendo a chave do "n8n", nao uma "Chave principal" nova.
+  const [usada] = await supabaseSelect<{ name?: string | null; expires_at?: string | null }>(
+    c.env,
+    'api_keys',
+    { ...daUsada, select: 'name,expires_at', limit: '1' },
+  );
 
   // Ordem importa: cria a nova ANTES de revogar a atual. Se a criacao falhar,
   // a chave velha continua valida (nunca deixar o tenant sem chave).
-  await supabaseInsert(c.env, 'api_keys', {
-    tenant_id: donoDaChave,
-    key_hash: keyHash,
-    status: 'active',
+  const { apiKey } = await emitirChave(c.env, donoDaChave, {
+    name: usada?.name ?? DEFAULT_KEY_NAME,
+    expiresAt: usada?.expires_at ?? null,
   });
-  await supabaseUpdate(
-    c.env,
-    'api_keys',
-    { key_hash: `eq.${tenant.keyHash}`, tenant_id: `eq.${donoDaChave}` },
-    { status: 'revoked' },
-  );
+  await supabaseUpdate(c.env, 'api_keys', daUsada, {
+    status: 'revoked',
+    revoked_at: new Date().toISOString(),
+  });
 
   // Resposta carrega segredo: nunca cachear.
   c.header('Cache-Control', 'no-store');

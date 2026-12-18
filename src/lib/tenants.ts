@@ -2,6 +2,7 @@ import type { Env, Tenant } from '../types';
 import { supabaseSelect, supabaseUpdate } from './supabase';
 import { hashApiKey } from './hash';
 import { effectiveLimits } from './limits';
+import { chaveVencida } from './chaves';
 
 // Re-exportado por compatibilidade: o hash agora vive em ./hash (compartilhado
 // com o script de emissao de chave). Quem ja importava hashApiKey daqui continua
@@ -22,11 +23,12 @@ export { hashApiKey };
 // - hasheia a apiKey recebida e busca em api_keys (status ativo)
 // - confirma que o tenant esta ativo (status), para suspensao ter efeito imediato
 // - carrega a connected_account do tenant (provider linkedin, ativa)
-// - retorna null se a chave for invalida/revogada, o tenant suspenso, ou nao
+// - retorna null se a chave for invalida/revogada/vencida, o tenant suspenso, ou nao
 //   houver conta
 
 interface ApiKeyRow {
   tenant_id: string;
+  expires_at?: string | null;
 }
 
 interface TenantRow {
@@ -112,15 +114,17 @@ export async function autenticarChave(
 ): Promise<ChaveAutenticada | null> {
   const keyHash = await hashApiKey(apiKey);
 
-  // Chave -> tenant. Guardamos so o hash; comparamos por hash.
+  // Chave -> tenant. Guardamos so o hash; comparamos por hash. Revogada nao
+  // passa no filtro de status; vencida (F2.47, validade opcional) cai aqui,
+  // com o mesmo 401 de chave invalida.
   const keys = await supabaseSelect<ApiKeyRow>(env, 'api_keys', {
     key_hash: `eq.${keyHash}`,
     status: 'eq.active',
-    select: 'tenant_id',
+    select: 'tenant_id,expires_at',
     limit: '1',
   });
   const tenantId = keys[0]?.tenant_id;
-  if (!tenantId) {
+  if (!tenantId || chaveVencida(keys[0]?.expires_at)) {
     return null;
   }
 

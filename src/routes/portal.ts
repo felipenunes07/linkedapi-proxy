@@ -1,9 +1,8 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../types';
-import { supabaseSelect, supabaseInsert, supabaseUpdate } from '../lib/supabase';
+import { supabaseSelect, supabaseUpdate } from '../lib/supabase';
 import { hashApiKey } from '../lib/hash';
-import { randomHex32 } from '../lib/random';
 import { attemptKey, bumpAttempts } from '../lib/throttle';
 import { fireAndForget } from '../lib/async';
 import { emailValido } from '../lib/documento';
@@ -26,6 +25,18 @@ import {
   WEBHOOK_EVENTS,
 } from '../lib/clientWebhooks';
 import { accountIdPublico } from '../lib/contas';
+import {
+  chaveVencida,
+  createKey,
+  DEFAULT_KEY_NAME,
+  emitirChave,
+  isKeyId,
+  listKeys,
+  MAX_ACTIVE_KEYS,
+  parseExpiry,
+  parseKeyName,
+  revokeKey,
+} from '../lib/chaves';
 import { assinaturaValendo, CAKTO_PAYMENT_PORTAL } from '../lib/billing';
 import {
   resolvePortalToken,
@@ -46,7 +57,10 @@ import {
 //
 //   GET  /portal/status   assinatura, LinkedIn, chave e uso de hoje
 //   POST /portal/connect  link do wizard para conectar (ou reconectar) o LinkedIn
-//   POST /portal/key      gera a chave de API (mostrada UMA vez) e revoga as anteriores
+//   GET  /portal/keys     lista as chaves da conta (nome, validade, ultimo uso)
+//   POST /portal/keys     cria uma chave nomeada (mostrada UMA vez), sem mexer nas outras
+//   DELETE /portal/keys/:id  revoga UMA chave
+//   POST /portal/key      (legado) gera a chave e revoga as anteriores
 //   PUT  /portal/email    corrige o e-mail de contato (so antes do 1o pagamento)
 //   POST /portal/logout   revoga a sessao usada, ou todas ({ "all": true })
 //   POST /portal/session  troca um link do e-mail (uso unico) por uma sessao
@@ -70,6 +84,7 @@ const MAX_REQUESTS_PER_IP = 2000;
 const MAX_BAD_TOKENS_PER_IP = 30;
 const MAX_CONNECT_LINKS_PER_TENANT = 10;
 const MAX_KEYS_PER_TENANT = 5;
+const MAX_KEY_CREATIONS_PER_TENANT = 30;
 const MAX_LOGIN_PER_IP = 10;
 const MAX_LOGIN_PER_EMAIL = 3;
 const MAX_SESSION_PER_IP = 30;
@@ -96,10 +111,6 @@ interface AccountRow {
 
 interface BillingRow {
   status: string;
-}
-
-interface IdRow {
-  id: string;
 }
 
 interface UsageRow {
@@ -226,10 +237,10 @@ portal.get('/status', async (c) => {
       { tenant_id: `eq.${s.tenantId}`, select: 'status,access_until,grace_until', limit: '1' },
     ).then((r) => r[0]),
     tenantAccounts(c.env, s.tenantId),
-    supabaseSelect<IdRow>(c.env, 'api_keys', {
+    supabaseSelect<{ expires_at?: string | null }>(c.env, 'api_keys', {
       tenant_id: `eq.${s.tenantId}`,
       status: 'eq.active',
-      select: 'id',
+      select: 'expires_at',
     }),
     supabaseSelect<UsageRow>(c.env, 'usage_daily', {
       tenant_id: `eq.${s.tenantId}`,
@@ -254,7 +265,8 @@ portal.get('/status', async (c) => {
       access_until:
         linhaAssinatura?.status === 'canceled' ? (linhaAssinatura.access_until ?? null) : null,
       linkedin: linkedinState(contas).state,
-      has_key: chaves.length > 0,
+      // Chave que autentica agora: ativa e dentro da validade (F2.47).
+      has_key: chaves.some((k) => !chaveVencida(k.expires_at)),
       limits: s.limits,
       // Uma chave por acao com limite (F2.41): o painel le messages e
       // invitations; as demais vem junto para quem quiser mostrar.
@@ -366,21 +378,17 @@ portal.post('/key', async (c) => {
   await kv.put(lockKey, '1', { expirationTtl: KEY_LOCK_TTL_SECONDS });
 
   try {
-    const apiKey = `lk_live_${randomHex32()}`;
-    const keyHash = await hashApiKey(apiKey);
-
     // Ordem igual a da rotacao: cria a nova ANTES de revogar as antigas, para
     // o tenant nunca ficar sem chave se algo falhar no meio.
-    const criadas = await supabaseInsert<{ created_at?: string }>(c.env, 'api_keys', {
-      tenant_id: s.tenantId,
-      key_hash: keyHash,
-      status: 'active',
+    const { apiKey, key } = await emitirChave(c.env, s.tenantId, {
+      name: DEFAULT_KEY_NAME,
+      expiresAt: null,
     });
     // Revoga as ANTERIORES a esta pela data de criacao (F2.23): o lock KV
     // acima nao e exclusao mutua, e com "diferente desta" duas geracoes
     // simultaneas revogariam uma a outra e o tenant ficaria sem chave. Pela
     // data, a mais nova sempre sobrevive.
-    const criadaEm = criadas[0]?.created_at;
+    const criadaEm = key.created_at;
     await supabaseUpdate(
       c.env,
       'api_keys',
@@ -393,9 +401,9 @@ portal.post('/key', async (c) => {
         : {
             tenant_id: `eq.${s.tenantId}`,
             status: 'eq.active',
-            key_hash: `neq.${keyHash}`,
+            id: `neq.${key.id}`,
           },
-      { status: 'revoked' },
+      { status: 'revoked', revoked_at: new Date().toISOString() },
     );
 
     return c.json({
@@ -408,6 +416,66 @@ portal.post('/key', async (c) => {
   } finally {
     await kv.delete(lockKey).catch(() => {});
   }
+});
+
+// Varias chaves por conta (F2.47): cada uma com nome, validade opcional e
+// revogacao propria. Mesmas barreiras da geracao de antes (assinatura com
+// direito + LinkedIn conectado, teto diario por conta); criar NAO revoga
+// nenhuma outra, entao nao precisa da trava de concorrencia do /portal/key.
+portal.get('/keys', async (c) => {
+  const s = await gate(c);
+  if (s instanceof Response) return s;
+  const keys = await listKeys(c.env, s.tenantId);
+  return c.json({ ok: true, data: { keys, max: MAX_ACTIVE_KEYS } });
+});
+
+portal.post('/keys', async (c) => {
+  const s = await gate(c);
+  if (s instanceof Response) return s;
+  const body = await lerCorpo(c);
+  const name = parseKeyName(body?.name);
+  if (!name) return c.json({ error: 'invalid_name' }, 400);
+  const expiresAt = parseExpiry(body?.expires_at);
+  if (expiresAt === undefined) return c.json({ error: 'invalid_expires_at' }, 400);
+
+  if (!(await assinaturaDaDireito(c.env, s.tenantId))) {
+    return c.json({ error: 'payment_required' }, 402);
+  }
+  // Chave sem conta conectada nao autentica: entregar uma agora so geraria
+  // 409 na primeira chamada e ticket de suporte.
+  const linkedin = linkedinState(await tenantAccounts(c.env, s.tenantId));
+  if (linkedin.state !== 'active') {
+    return c.json({ error: 'linkedin_not_connected' }, 409);
+  }
+  const tentativas = await bumpAttempts(c.env.RATE_LIMIT, attemptKey('portal-keys', s.tenantId));
+  if (tentativas > MAX_KEY_CREATIONS_PER_TENANT) {
+    return c.json({ error: 'rate_limited' }, 429);
+  }
+
+  const criada = await createKey(c.env, s.tenantId, { name, expiresAt });
+  if (criada === 'limit') {
+    return c.json({ error: 'key_limit', max: MAX_ACTIVE_KEYS }, 409);
+  }
+  return c.json({
+    ok: true,
+    data: {
+      ...criada.key,
+      api_key: criada.apiKey,
+      note: 'Guarde agora: este valor não será exibido de novo.',
+    },
+  });
+});
+
+// Revogar nao pede assinatura em dia: cortar o acesso de uma chave vazada
+// tem que funcionar sempre. Chave de outra conta = 404, igual a inexistente.
+portal.delete('/keys/:id', async (c) => {
+  const s = await gate(c);
+  if (s instanceof Response) return s;
+  const id = c.req.param('id');
+  if (!isKeyId(id) || !(await revokeKey(c.env, s.tenantId, id))) {
+    return c.json({ error: 'key_not_found' }, 404);
+  }
+  return c.json({ ok: true, data: { id, revoked: true } });
 });
 
 // Webhooks do cliente pelo painel, por evento (F2.43), como no dashboard da
