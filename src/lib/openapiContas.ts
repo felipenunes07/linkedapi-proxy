@@ -231,6 +231,9 @@ export function comContaSelecionavel<T>(original: T): T {
       const conteudo = corpo ? objeto(corpo.content) : null;
       if (conteudo && Object.keys(conteudo).length > 0) {
         for (const tipo of Object.keys(conteudo)) noCorpo(spec, conteudo, tipo);
+        // Corpo opcional (a busca: a pagina seguinte vai so com ?cursor=):
+        // sem corpo, o account_id so pode ir na query.
+        if (corpo?.required === false) naQuery(op);
       } else {
         naQuery(op);
       }

@@ -20,7 +20,28 @@ const env = {
 // `account_id` saiu da lista em F2.42: agora e o NOSSO id de conta (acc_...),
 // documentado de proposito. O id da origem continua sem aparecer (o teste de
 // formato abaixo garante que o exemplo e o nosso).
-const FORBIDDEN = ['unipile', 'dsn', 'master', 'service_role'];
+// Nome antigo do produto e servidor de desenvolvimento tambem nao (revisao da
+// doc de 2026-12-17: os dois passaram por este teste e chegaram ao cliente).
+const FORBIDDEN = [
+  'unipile',
+  'dsn',
+  'master',
+  'service_role',
+  'linkedapi',
+  'playbook api',
+  'localhost',
+  '127.0.0.1',
+];
+
+// Palavras que, sem acento, sao erro de portugues na doc publica. Lista de
+// guarda (nao exaustiva): pega a volta do texto sem acento.
+const SEM_ACENTO = [
+  'nao', 'voce', 'sao', 'ate', 'entao', 'tambem', 'codigo', 'codigos', 'pagina',
+  'secao', 'conexao', 'invalido', 'diario', 'diarios', 'requisicao', 'unica',
+  'propria', 'maximo', 'minimo', 'alem', 'sessao', 'Autenticacao', 'Paginacao',
+  'Documentacao', 'Producao', 'Duvida',
+];
+
 
 describe('GET /openapi.json', () => {
   it('responde 200 sem auth e entrega a spec', async () => {
@@ -49,6 +70,45 @@ describe('GET /openapi.json', () => {
     expect(spec.paths['/v1/invitations']).toBeTruthy();
     expect(spec.paths['/v1/chats']).toBeTruthy();
     expect(spec.components.securitySchemes.apiKey?.name).toBe('X-API-KEY');
+  });
+});
+
+describe('doc publica: nome, servidor e texto', () => {
+  it('o produto se chama LinkedIn API na spec e na pagina /docs', async () => {
+    const spec = (await (await app.request('/openapi.json', {}, env)).json()) as {
+      info: { title: string; contact?: { email?: string } };
+    };
+    expect(spec.info.title).toBe('LinkedIn API');
+    expect(spec.info.contact?.email).toBe('contato@playbooklab.com.br');
+    const html = await (await app.request('/docs', {}, env)).text();
+    expect(html).toContain('<title>LinkedIn API');
+  });
+
+  it('so o servidor de producao aparece para o cliente', async () => {
+    const spec = (await (await app.request('/openapi.json', {}, env)).json()) as {
+      servers: Array<{ url: string }>;
+    };
+    expect(spec.servers.map((s) => s.url)).toEqual(['https://api.playbooklab.com.br']);
+  });
+
+  it('texto da spec e da pagina /docs com acento', async () => {
+    const spec = await (await app.request('/openapi.json', {}, env)).text();
+    const html = await (await app.request('/docs', {}, env)).text();
+    for (const [nome, texto] of [['spec', spec], ['/docs', html]] as const) {
+      const achadas = SEM_ACENTO.filter((p) => new RegExp(`(?<![\\p{L}_])${p}(?![\\p{L}_])`, 'iu').test(texto));
+      expect({ nome, achadas }).toEqual({ nome, achadas: [] });
+    }
+  });
+
+  // Busca: a pagina seguinte vai sem corpo (so ?cursor=). Quem tem varias
+  // contas precisa mandar o account_id na query, senao o cursor (lacrado por
+  // conta) responde 400 invalid_cursor.
+  it('rota com corpo opcional documenta account_id tambem na query', async () => {
+    const spec = (await (await app.request('/openapi.json', {}, env)).json()) as {
+      paths: Record<string, Record<string, { parameters?: Array<{ $ref?: string; name?: string }> }>>;
+    };
+    const params = spec.paths['/v1/search']!.post!.parameters ?? [];
+    expect(params.some((p) => p.$ref === '#/components/parameters/AccountId')).toBe(true);
   });
 });
 

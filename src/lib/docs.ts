@@ -214,12 +214,9 @@ export function docsHtml(env: Env): string {
   return `<!doctype html>
 <html lang="pt-BR">
   <head>
-    <title>Playbook API, Documentacao</title>
+    <title>LinkedIn API, Documentação</title>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- A mesma fonte da landing e do painel, para a marca no topo ser a
-         MESMA em todas as telas. So folha de estilo (nenhum script de
-         terceiro entra nesta pagina, onde o cliente cola a propria chave). -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -228,7 +225,7 @@ export function docsHtml(env: Env): string {
   <body>
     <header class="doc-barra">
       <div class="doc-linha">
-        <a class="doc-marca" href="${site}">${LOGO}playbook api</a>
+        <a class="doc-marca" href="${site}">${LOGO}linkedin api</a>
         <button type="button" class="doc-busca" id="docBusca">
           ${ICONE_BUSCA}<span>Buscar na documentacao</span><kbd>CTRL K</kbd>
         </button>
@@ -248,7 +245,7 @@ export function docsHtml(env: Env): string {
     <script
       id="api-reference"
       data-url="/openapi.json"
-      data-configuration='{"darkMode":true,"hideModels":true,"hideDownloadButton":false,"searchHotKey":"k","metaData":{"title":"Playbook API, Documentacao"}}'
+      data-configuration='{"darkMode":true,"hideModels":true,"hideDownloadButton":false,"searchHotKey":"k","metaData":{"title":"LinkedIn API, Documentação"}}'
     ></script>
     <script
       src="${SCALAR_URL}"
