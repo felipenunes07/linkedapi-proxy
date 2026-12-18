@@ -39,7 +39,7 @@ const SEM_ACENTO = [
   'nao', 'voce', 'sao', 'ate', 'entao', 'tambem', 'codigo', 'codigos', 'pagina',
   'secao', 'conexao', 'invalido', 'diario', 'diarios', 'requisicao', 'unica',
   'propria', 'maximo', 'minimo', 'alem', 'sessao', 'Autenticacao', 'Paginacao',
-  'Documentacao', 'Producao', 'Duvida',
+  'Documentacao', 'Producao', 'Duvida', 'Prospeccao', 'Conteudo',
 ];
 
 

@@ -80,7 +80,7 @@
               },
               "example": {
                 "chat_id": "abc123",
-                "text": "Ola! Tudo bem?"
+                "text": "Olá! Tudo bem?"
               }
             },
             "multipart/form-data": {
@@ -392,7 +392,7 @@
               },
               "example": {
                 "provider_id": "ACoAAB1234567890",
-                "text": "Oi! Vi seu post sobre prospeccao e queria trocar uma ideia."
+                "text": "Oi! Vi seu post sobre prospecção e queria trocar uma ideia."
               }
             },
             "multipart/form-data": {
@@ -787,7 +787,7 @@
                       "chat_id": "chat_abc123",
                       "sender_id": "ACoAAB1234567890",
                       "sender_attendee_id": "att_9f8e7d",
-                      "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                      "text": "Oi, Ana! Vi seu post sobre automação e queria trocar uma ideia.",
                       "subject": null,
                       "timestamp": "2026-08-01T12:34:56.000Z",
                       "message_type": "MESSAGE",
@@ -1156,7 +1156,7 @@
                         "chat_id": "chat_abc123",
                         "sender_id": "ACoAAB1234567890",
                         "sender_attendee_id": "att_9f8e7d",
-                        "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                        "text": "Oi, Ana! Vi seu post sobre automação e queria trocar uma ideia.",
                         "subject": null,
                         "timestamp": "2026-08-01T12:34:56.000Z",
                         "message_type": "MESSAGE",
@@ -1490,7 +1490,7 @@
                     "chat_id": "chat_abc123",
                     "sender_id": "ACoAAB1234567890",
                     "sender_attendee_id": "att_9f8e7d",
-                    "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                    "text": "Oi, Ana! Vi seu post sobre automação e queria trocar uma ideia.",
                     "subject": null,
                     "timestamp": "2026-08-01T12:34:56.000Z",
                     "message_type": "MESSAGE",
@@ -2296,7 +2296,7 @@
                         "id": "7332661864792854528",
                         "social_id": "urn:li:activity:7332661864792854528",
                         "share_url": "https://www.linkedin.com/posts/fulano-de-tal_vendas-activity-7332661864792854528-AbCd",
-                        "text": "Tres coisas que aprendi prospectando no LinkedIn este ano.",
+                        "text": "Três coisas que aprendi prospectando no LinkedIn este ano.",
                         "date": "2d",
                         "parsed_datetime": "2026-07-30T09:15:00.000Z",
                         "reaction_counter": 148,
@@ -2733,7 +2733,7 @@
                           "chat_id": "chat_abc123",
                           "sender_id": "ACoAAB1234567890",
                           "sender_attendee_id": "att_9f8e7d",
-                          "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                          "text": "Oi, Ana! Vi seu post sobre automação e queria trocar uma ideia.",
                           "subject": null,
                           "timestamp": "2026-08-01T12:34:56.000Z",
                           "message_type": "MESSAGE",
@@ -2910,7 +2910,7 @@
                         "chat_id": "chat_abc123",
                         "sender_id": "ACoAAB1234567890",
                         "sender_attendee_id": "att_9f8e7d",
-                        "text": "Oi, Ana! Vi seu post sobre automacao e queria trocar uma ideia.",
+                        "text": "Oi, Ana! Vi seu post sobre automação e queria trocar uma ideia.",
                         "subject": null,
                         "timestamp": "2026-08-01T12:34:56.000Z",
                         "message_type": "MESSAGE",
@@ -3276,7 +3276,7 @@
                         "id": "7332661864792854528",
                         "social_id": "urn:li:activity:7332661864792854528",
                         "share_url": "https://www.linkedin.com/posts/fulano-de-tal_vendas-activity-7332661864792854528-AbCd",
-                        "text": "Tres coisas que aprendi prospectando no LinkedIn este ano.",
+                        "text": "Três coisas que aprendi prospectando no LinkedIn este ano.",
                         "date": "2d",
                         "parsed_datetime": "2026-07-30T09:15:00.000Z",
                         "reaction_counter": 148,
@@ -3402,7 +3402,7 @@
                   "summary": "Posts com vídeo que mencionam uma empresa",
                   "value": {
                     "category": "posts",
-                    "keywords": "prospeccao",
+                    "keywords": "prospecção",
                     "content_type": "videos",
                     "mentioning": {
                       "company": [
@@ -3962,7 +3962,7 @@
                         "id": "7330000000000000123",
                         "date": "3d",
                         "parsed_datetime": "2026-07-29T18:02:00.000Z",
-                        "invitation_text": "Oi! Trabalhamos com o mesmo publico, vamos nos conectar?",
+                        "invitation_text": "Oi! Trabalhamos com o mesmo público, vamos nos conectar?",
                         "invited_user": "Fulano de Tal",
                         "invited_user_id": "ACoAAB1234567890",
                         "invited_user_public_id": "fulano-de-tal",
@@ -4160,7 +4160,7 @@
                         "id": "7330000000000000123",
                         "date": "3d",
                         "parsed_datetime": "2026-07-29T18:02:00.000Z",
-                        "invitation_text": "Oi, Ana! Gostei do seu conteudo.",
+                        "invitation_text": "Oi, Ana! Gostei do seu conteúdo.",
                         "invited_user": "Ana Lima",
                         "invited_user_id": "ACoAAC9876543210",
                         "invited_user_public_id": "ana-lima",
@@ -4364,7 +4364,7 @@
                 }
               },
               "example": {
-                "text": "Tres aprendizados de 100 conversas de prospeccao este mes."
+                "text": "Três aprendizados de 100 conversas de prospecção este mês."
               }
             },
             "multipart/form-data": {
@@ -4513,7 +4513,7 @@
                     "id": "7332661864792854528",
                     "social_id": "urn:li:activity:7332661864792854528",
                     "share_url": "https://www.linkedin.com/posts/fulano-de-tal_vendas-activity-7332661864792854528-AbCd",
-                    "text": "Tres coisas que aprendi prospectando no LinkedIn este ano.",
+                    "text": "Três coisas que aprendi prospectando no LinkedIn este ano.",
                     "date": "2d",
                     "parsed_datetime": "2026-07-30T09:15:00.000Z",
                     "reaction_counter": 148,
@@ -4765,7 +4765,7 @@
                 }
               },
               "example": {
-                "text": "Otimo ponto sobre cadencia!"
+                "text": "Ótimo ponto sobre cadência!"
               }
             },
             "multipart/form-data": {
@@ -8097,7 +8097,7 @@
       ]
     },
     {
-      "name": "Prospeccao",
+      "name": "Prospecção",
       "tags": [
         "Busca",
         "Perfis",
@@ -8107,7 +8107,7 @@
       ]
     },
     {
-      "name": "Conteudo",
+      "name": "Conteúdo",
       "tags": [
         "Posts"
       ]
@@ -8387,7 +8387,7 @@
                   "chat_id": "Ab12Cd34Ef56Gh78Ij90Kl",
                   "message_id": "Mn12Op34Qr56St78Uv90Wx",
                   "timestamp": "2026-09-22T14:07:00.000Z",
-                  "text": "Oi! Vi sua mensagem, vamos conversar amanha."
+                  "text": "Oi! Vi sua mensagem, vamos conversar amanhã."
                 }
               }
             }
