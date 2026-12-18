@@ -102,6 +102,9 @@ const LANDING_ORIGINS = new Set([
   // durante a transicao, porque link de e-mail e aba aberta ainda apontam
   // para la. NAO listar dominio que nao e nosso: quem o registrasse chamaria
   // o checkout com CORS liberado.
+  // Dominio do lancamento (F2.48). O antigo fica so enquanto a troca assenta.
+  'https://www.pluginapi.com.br',
+  'https://pluginapi.com.br',
   'https://app.playbooklab.com.br',
   'https://landing-api-linkedin.vercel.app',
   'https://linkedapi-site.pages.dev',

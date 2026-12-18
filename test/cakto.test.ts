@@ -834,8 +834,8 @@ describe('POST /checkout com PAYMENT_PROVIDER=cakto', () => {
 
   it('anuncia o preco total e reabre somente a oferta pendente original', async () => {
     const env = envCakto({ CAKTO_ANNUAL_OFFER_ID: 'anual', ANNUAL_PLAN_PRICE_BRL: '600' });
-    const config = await app.request('/checkout/config', { headers: { Origin: 'https://app.playbooklab.com.br' } }, env);
-    expect(config.headers.get('Access-Control-Allow-Origin')).toBe('https://app.playbooklab.com.br');
+    const config = await app.request('/checkout/config', { headers: { Origin: 'https://www.pluginapi.com.br' } }, env);
+    expect(config.headers.get('Access-Control-Allow-Origin')).toBe('https://www.pluginapi.com.br');
     expect(await config.json()).toEqual({ data: { provider: 'cakto', annual: true, annual_price: 600 } });
     const pedido = { ...PEDIDO, period: 'annual' };
     const first = await (await postCheckout(env, pedido)).json() as { data: { checkout_url: string } };
