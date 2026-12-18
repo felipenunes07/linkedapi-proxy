@@ -86,6 +86,7 @@ export type RateLimitAction =
   | 'messages'
   | 'invitations'
   | 'profile_views'
+  | 'company_views'
   | 'search_results'
   | 'network_reads'
   | 'content_reads'

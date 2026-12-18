@@ -370,7 +370,7 @@ const LEITURAS: CasoLeitura[] = [
   { nome: 'reacoes do perfil', path: '/v1/profiles/ACoPessoa/reactions', origem: 'GET /users/ACoPessoa/reactions', contaNaQuery: true, acao: 'content_reads' },
   { nome: 'conversas com a pessoa', path: '/v1/profiles/ACoPessoa/chats', origem: 'GET /chat_attendees/ACoPessoa/chats', contaNaQuery: true, acao: null },
   { nome: 'mensagens com a pessoa', path: '/v1/profiles/ACoPessoa/messages', origem: 'GET /chat_attendees/ACoPessoa/messages', contaNaQuery: true, acao: null },
-  { nome: 'empresa', path: '/v1/companies/playbook', origem: 'GET /linkedin/company/playbook', contaNaQuery: true, acao: 'profile_views' },
+  { nome: 'empresa', path: '/v1/companies/playbook', origem: 'GET /linkedin/company/playbook', contaNaQuery: true, acao: 'company_views' },
   { nome: 'posts da empresa', path: '/v1/companies/123/posts', origem: 'GET /users/123/posts', contaNaQuery: true, acao: 'content_reads' },
   { nome: 'parametros de busca', path: '/v1/search/parameters?type=LOCATION&keywords=Sao%20Paulo', origem: 'GET /linkedin/search/parameters', contaNaQuery: true, acao: 'network_reads' },
   { nome: 'conexoes', path: '/v1/relations?filter=ana', origem: 'GET /users/relations', contaNaQuery: true, acao: 'network_reads' },
@@ -845,7 +845,7 @@ describe('rate limit por familia', () => {
     await env.RATE_LIMIT.put(`rl:tA:profile_views:${dia}`, String(DAILY_LIMITS.profile_views));
     const res = await chamar('GET', '/v1/profiles/fulano');
     expect(res.status).toBe(429);
-    expect(await res.json()).toMatchObject({ error: 'rate_limited', action: 'profile_views', limit: 80 });
+    expect(await res.json()).toMatchObject({ error: 'rate_limited', action: 'profile_views', limit: 100 });
     expect(res.headers.get('Retry-After')).toBeTruthy();
     expect(chamadas).toHaveLength(0);
   });
@@ -855,6 +855,19 @@ describe('rate limit por familia', () => {
     await env.RATE_LIMIT.put(`rl:tA:posts:${dia}`, '5');
     expect((await chamar('POST', '/v1/posts', { body: { text: 'x' } })).status).toBe(429);
     expect((await chamar('POST', '/v1/posts/urn:li:activity:1/comments', { body: { text: 'x' } })).status).toBe(200);
+  });
+
+  // Enriquecer um lead abre o perfil E a empresa. Com um contador so, a
+  // empresa comia metade da cota de perfis (80 virava 40 leads por dia).
+  it('perfis e empresas tem contadores separados, de 100 por dia cada', async () => {
+    expect(DAILY_LIMITS.profile_views).toBe(100);
+    expect(DAILY_LIMITS.company_views).toBe(100);
+    const dia = new Date().toISOString().slice(0, 10);
+    await env.RATE_LIMIT.put(`rl:tA:profile_views:${dia}`, String(DAILY_LIMITS.profile_views));
+    expect((await chamar('GET', '/v1/profiles/fulano')).status).toBe(429);
+    const empresa = await chamar('GET', '/v1/companies/playbook');
+    expect(empresa.status).toBe(200);
+    expect(await env.RATE_LIMIT.get(`rl:tA:company_views:${dia}`)).toBe('1');
   });
 
   it('o limite de um tenant nao afeta o outro', async () => {

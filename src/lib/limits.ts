@@ -17,8 +17,12 @@ import type { RateLimitAction } from '../types';
 export const DAILY_LIMITS: Record<RateLimitAction, number> = {
   messages: 80,
   invitations: 30, // ~210/semana, respeita tambem o teto semanal (~200) de convites
-  // Perfil de pessoa ou pagina de empresa aberta (conta como visita).
-  profile_views: 80,
+  // Perfil de pessoa aberto (conta como visita). A origem recomenda ~100.
+  profile_views: 100,
+  // Pagina de empresa aberta. Contador proprio: enriquecer um lead abre o
+  // perfil e a empresa, e no mesmo contador a empresa comia metade da cota de
+  // perfis. A origem lista empresa a parte, em ~100 por dia.
+  company_views: 100,
   // Soma de RESULTADOS de busca devolvidos no dia (nao de chamadas): e assim
   // que a recomendacao da origem e medida.
   search_results: 1000,

@@ -357,12 +357,12 @@ linkedin.post('/profiles/:identifier/endorsements', rateLimit('reactions'), asyn
 
 // GET /v1/companies/{identifier}: pagina de empresa por identificador
 // publico (final da URL /company/...), id numerico ou urn.
-linkedin.get('/companies/:identifier', rateLimit('profile_views'), async (c) => {
+linkedin.get('/companies/:identifier', rateLimit('company_views'), async (c) => {
   const id = paramId(c, 'identifier');
   if (id instanceof Response) return id;
   const res = await unipileGet(c.env, `/linkedin/company/${enc(id)}`, { account_id: conta(c) });
   if (!res.ok) return erroDaOrigem(c, res, PERFIL_NAO_ENCONTRADO);
-  await registra(c, 'profile_views');
+  await registra(c, 'company_views');
   return c.json({ ok: true, data: projetaEmpresa(await jsonDaOrigem(res)) });
 });
 
