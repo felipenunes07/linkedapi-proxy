@@ -38,8 +38,6 @@
     "PAYMENT_PROVIDER": "cakto",
     "CAKTO_OFFER_ID": "t3x5hmf",
     "CAKTO_MONTHLY_CHECKOUT_SLUG": "t3x5hmf_1488318",
-    "CAKTO_ANNUAL_OFFER_ID": "nhubazr",
-    "ANNUAL_PLAN_PRICE_BRL": "643.20",
     // Pagina do painel do cliente na landing (F2.20), hospedada na Vercel
     // (F2.26), no dominio proprio desde 2026-09-13 (F2.33).
     "PORTAL_URL": "https://app.playbooklab.com.br/painel",

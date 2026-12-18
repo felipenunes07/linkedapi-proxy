@@ -7,12 +7,18 @@ import { supabaseSelect, supabaseUpdate } from './supabase';
 interface Oferta { id: string; preco: number }
 interface Intencao { return_ref: string; return_offer_id: string; return_price_brl: number }
 
+function ofertaAnual(env: Env): string | null {
+  const id = env.CAKTO_ANNUAL_OFFER_ID;
+  return id && id !== env.CAKTO_OFFER_ID ? id : null;
+}
+
 export function ofertaParaRetorno(env: Env, linha: {provider: string | null; status: string; billing_period?: string}): Oferta | null {
   if (env.PAYMENT_PROVIDER !== 'cakto' || !caktoVendaConfigurada(env) || linha.provider !== 'cakto' || linha.status !== 'canceled') return null;
-  const anual = linha.billing_period === 'annual';
+  // Sem oferta anual no ar, quem era anual volta pelo mensal.
+  const anual = linha.billing_period === 'annual' && ofertaAnual(env) !== null;
   const id = anual ? env.CAKTO_ANNUAL_OFFER_ID : env.CAKTO_OFFER_ID;
   const preco = Number(anual ? env.ANNUAL_PLAN_PRICE_BRL : env.PLAN_PRICE_BRL ?? 67);
-  if (!id || (anual && id === env.CAKTO_OFFER_ID) || !Number.isFinite(preco) || preco <= 0) return null;
+  if (!id || !Number.isFinite(preco) || preco <= 0) return null;
   return { id, preco };
 }
 
@@ -31,6 +37,9 @@ export async function confirmarRetorno(env: Env, ref: string, assinatura: string
   if (!linha || linha.cakto_subscription_id === assinatura) return false;
   const atualizadas = await supabaseUpdate(env, 'billing_subscriptions', filtro, {
     status: 'pending', cakto_ref: ref, cakto_offer_id: oferta, plan_price_brl: linha.return_price_brl,
+    // O periodo segue a oferta paga, nao o plano antigo: senao um anual que
+    // volta pelo mensal ganharia 12 meses a cada R$ 67.
+    billing_period: oferta === ofertaAnual(env) ? 'annual' : 'monthly',
     cakto_subscription_id: assinatura, cakto_order_id: pedidoId, updated_at: new Date().toISOString(),
     return_ref: null, return_offer_id: null, return_price_brl: null, return_reserved_until: null,
   });
