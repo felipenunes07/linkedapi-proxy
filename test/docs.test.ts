@@ -74,14 +74,15 @@ describe('GET /openapi.json', () => {
 });
 
 describe('doc publica: nome, servidor e texto', () => {
-  it('o produto se chama LinkedIn API na spec e na pagina /docs', async () => {
+  it('o produto se chama PlugIn na spec e na pagina /docs', async () => {
     const spec = (await (await app.request('/openapi.json', {}, env)).json()) as {
       info: { title: string; contact?: { email?: string } };
     };
-    expect(spec.info.title).toBe('LinkedIn API');
+    expect(spec.info.title).toBe('PlugIn');
     expect(spec.info.contact?.email).toBe('contato@playbooklab.com.br');
     const html = await (await app.request('/docs', {}, env)).text();
-    expect(html).toContain('<title>LinkedIn API');
+    expect(html).toContain('<title>PlugIn');
+    expect(html).not.toMatch(/linkedin api/i);
   });
 
   // openapiContas troca a frase "a conta e determinada pela chave" pela
