@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../types';
 import { supabaseSelect, supabaseUpdate } from '../lib/supabase';
 import { hashApiKey } from '../lib/hash';
-import { attemptKey, bumpAttempts } from '../lib/throttle';
+import { attemptKey, bumpAttempts, bumpVolume } from '../lib/throttle';
 import { fireAndForget } from '../lib/async';
 import { emailValido } from '../lib/documento';
 import { emailConfigured } from '../lib/email';
@@ -210,7 +210,7 @@ async function gate(c: Ctx): Promise<PortalSession | Response> {
     return c.json({ error: 'rate_limit_unavailable' }, 500);
   }
   const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
-  if ((await bumpAttempts(kv, attemptKey('portal-ip', ip))) > MAX_REQUESTS_PER_IP) {
+  if ((await bumpVolume(kv, attemptKey('portal-ip', ip))) > MAX_REQUESTS_PER_IP) {
     return c.json({ error: 'rate_limited' }, 429);
   }
 
@@ -673,7 +673,7 @@ portal.get('/seats', async (c) => {
   // Custa ~4 consultas, contra 1 do /status (que e a rota de polling): teto
   // proprio por tenant, para uma aba presa em recarga nao virar carga (review
   // F2.31). Folgado o bastante para o uso normal do painel.
-  const tentativas = await bumpAttempts(
+  const tentativas = await bumpVolume(
     c.env.RATE_LIMIT,
     attemptKey('portal-seats', s.tenantId),
   );
