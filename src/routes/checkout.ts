@@ -26,6 +26,7 @@ import {
   portalUrl,
   seatsInUse,
 } from '../lib/portal';
+import { emailDoDono } from '../lib/senha';
 
 // Checkout proprio (F2.14, reformulado em F2.18 e F2.25): o cliente assina com
 // PIX AUTOMATICO na nossa tela ou com CARTAO RECORRENTE no checkout hospedado
@@ -87,6 +88,8 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 interface Pedido {
   nome: string;
   email: string;
+  // Vai para tenants.contact_email, que e canal de acesso ao painel.
+  emailDeAcesso: string | null;
   documento: string;
   metodo: 'pix_automatic' | 'card';
   assento: { tenantId: string; groupId: string } | null;
@@ -280,6 +283,11 @@ checkout.post('/', async (c) => {
     }
   }
 
+  // Conta extra abre o painel do grupo inteiro (/portal/switch), entao o acesso
+  // dela e o do DONO, nunca o e-mail digitado: com uma sessao roubada, bastava
+  // comprar uma com outro e-mail para ter acesso permanente (F2.49).
+  const emailDeAcesso = assento ? await emailDoDono(c.env, assento.tenantId) : emailNorm;
+
   // O lock e por INTENCAO, nao so por pessoa: no assento adicional ele e do
   // TOKEN, senao a segunda compra cairia no lock da primeira e encerraria a
   // venda que ja esta de pe (review F2.25, #5, que existe para "recarreguei a
@@ -358,7 +366,8 @@ checkout.post('/', async (c) => {
 
   return VENDAS[provedor](c, {
     nome: name.trim(),
-    email: emailNorm,
+    email: emailDeAcesso ?? emailNorm,
+    emailDeAcesso,
     documento,
     metodo,
     assento,
@@ -576,7 +585,7 @@ async function venderAsaas(c: Ctx, pedido: Pedido): Promise<Response> {
 // Tenant do comprador, comum aos gateways. No assento adicional (F2.29) o
 // token e queimado aqui. Falha devolve a resposta de erro, com o lock solto.
 async function criarTenant(c: Ctx, pedido: Pedido): Promise<string | Response> {
-  const { nome: name, email: emailNorm, assento, seatToken, liberarLock } = pedido;
+  const { nome: name, emailDeAcesso, assento, seatToken, liberarLock } = pedido;
   // Passo 2: tenant. No assento adicional, o token e queimado AQUI (uso unico,
   // condicional no banco): e o ultimo ponto antes de existir tenant novo, e
   // nenhuma corrida cria dois assentos com o mesmo token.
@@ -589,7 +598,7 @@ async function criarTenant(c: Ctx, pedido: Pedido): Promise<string | Response> {
     const rows = await supabaseInsert<TenantRow>(c.env, 'tenants', {
       name: name.trim(),
       status: 'active',
-      contact_email: emailNorm,
+      contact_email: emailDeAcesso,
       ...(assento ? { group_id: assento.groupId } : {}),
     });
     const created = rows[0];
