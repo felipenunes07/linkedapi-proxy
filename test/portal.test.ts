@@ -82,6 +82,23 @@ vi.mock('../src/lib/supabase', () => ({
     },
   ),
   supabaseRpcSelect: vi.fn(async (_env: Env, fn: string, args: Row) => {
+    if (fn === 'portal_password_attempt') {
+      const linha = (db.portal_passwords ?? []).find((p) => p.group_id === args.p_group);
+      if (!linha) return [];
+      linha.failed_count = Number(linha.failed_count ?? 0) + 1;
+      return [{ allowed: Number(linha.failed_count) <= Number(args.p_max) }];
+    }
+    if (fn === 'find_portal_passwords') {
+      return (db.tenants ?? [])
+        .filter((t) => t.contact_email === args.p_email && t.status === 'active')
+        .flatMap((t) => {
+          const senha = (db.portal_passwords ?? []).find((p) => p.group_id === (t.group_id ?? t.id));
+          const sub = (db.billing_subscriptions ?? []).find(
+            (b) => b.tenant_id === t.id && b.status !== 'pending',
+          );
+          return senha && sub ? [{ ...senha, ...sub }] : [];
+        });
+    }
     if (fn !== 'find_tenants_by_contact_email') return [];
     const alvo = String(args.p_email).trim().toLowerCase();
     return (db.tenants ?? [])
@@ -1322,5 +1339,126 @@ describe('GET /portal/status: cancelado no periodo pago (auditoria 2026-12-17)',
     const res = await req('/portal/status', { token: TOKEN_A });
     const body = (await res.json()) as { data: Row };
     expect(body.data.paid_access).toBe(false);
+  });
+});
+
+describe('portal: senha do painel (F2.48)', () => {
+  const SENHA = 'cavalo-bateria-42';
+  const criar = (token: string, body: unknown, env?: Env) =>
+    req('/portal/password', { method: 'PUT', token, body }, env);
+  const entrar = (email: string, password: unknown, env?: Env) =>
+    req('/portal/password-login', { method: 'POST', body: { email, password } }, env);
+
+  it('cria, guarda so o hash e entra com ela; a sessao vale para o proprio tenant', async () => {
+    expect((await criar(TOKEN_A, { password: SENHA })).status).toBe(200);
+    expect(db.portal_passwords).toHaveLength(1);
+    expect(JSON.stringify(db.portal_passwords)).not.toContain(SENHA);
+
+    const res = await entrar(' A@Example.com ', SENHA);
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as { data: { token: string } };
+    const status = await req('/portal/status', { token: data.token });
+    expect(((await status.json()) as { data: { name: string } }).data.name).toBe('Cliente A');
+  });
+
+  it('senha errada, conta sem senha e e-mail desconhecido: mesma resposta', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    const respostas = await Promise.all([
+      entrar('a@example.com', 'outra-senha-qualquer'),
+      entrar('b@example.com', SENHA),
+      entrar('ninguem@example.com', SENHA),
+    ]);
+    for (const r of respostas) {
+      expect(r.status).toBe(401);
+      expect(await r.json()).toEqual({ error: 'invalid_credentials' });
+    }
+  });
+
+  it('outra conta com o MESMO e-mail tem senha propria e nao abre a da vitima', async () => {
+    db.tenants!.find((t) => t.id === 'tB')!.contact_email = 'a@example.com';
+    await criar(TOKEN_A, { password: SENHA });
+    await criar(TOKEN_B, { password: 'senha-do-atacante-1' });
+    const res = await entrar('a@example.com', 'senha-do-atacante-1');
+    const { data } = (await res.json()) as { data: { token: string } };
+    const status = await req('/portal/status', { token: data.token });
+    expect(((await status.json()) as { data: { name: string } }).data.name).toBe('Cliente B');
+  });
+
+  it('tentativas esgotadas: nem a senha certa entra, com o mesmo 401', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    db.portal_passwords![0]!.failed_count = 20;
+    const res = await entrar('a@example.com', SENHA);
+    expect(res.status).toBe(401);
+  });
+
+  it('teto por e-mail vale igual para e-mail que nao existe', async () => {
+    const env = baseEnv();
+    let ultimo = 0;
+    for (let i = 0; i < 16; i += 1) ultimo = (await entrar('ninguem@example.com', 'x', env)).status;
+    expect(ultimo).toBe(429);
+  });
+
+  it('assinatura que nunca foi paga ou ja venceu nao entra', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    const sub = db.billing_subscriptions!.find((b) => b.tenant_id === 'tA')!;
+    sub.status = 'pending';
+    expect((await entrar('a@example.com', SENHA)).status).toBe(401);
+    Object.assign(sub, { status: 'canceled', access_until: PASSADO });
+    expect((await entrar('a@example.com', SENHA)).status).toBe(401);
+    sub.access_until = FUTURO;
+    expect((await entrar('a@example.com', SENHA)).status).toBe(200);
+  });
+
+  it('trocar exige a senha atual e derruba as outras sessoes', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    const outra = ((await (await entrar('a@example.com', SENHA)).json()) as { data: { token: string } })
+      .data.token;
+    const sem = await criar(TOKEN_A, { password: 'nova-senha-boa-7' });
+    expect([sem.status, await sem.json()]).toEqual([403, { error: 'current_password_required' }]);
+    const errada = await criar(TOKEN_A, { password: 'nova-senha-boa-7', current_password: 'errada' });
+    expect([errada.status, await errada.json()]).toEqual([403, { error: 'wrong_password' }]);
+
+    const ok = await criar(TOKEN_A, { password: 'nova-senha-boa-7', current_password: SENHA });
+    expect(ok.status).toBe(200);
+    expect((await req('/portal/status', { token: outra })).status).toBe(401);
+    expect((await req('/portal/status', { token: TOKEN_A })).status).toBe(200);
+    expect((await req('/portal/status', { token: TOKEN_B })).status).toBe(200);
+    expect((await entrar('a@example.com', SENHA)).status).toBe(401);
+  });
+
+  it('esqueceu: quem entra pelo link do e-mail cria outra sem a atual, so por 30 minutos', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    const link = await linkDoTenant('tA');
+    const troca = await req('/portal/session', { method: 'POST', body: { token: link } });
+    const { data } = (await troca.json()) as { data: { token: string } };
+    const linha = db.portal_tokens!.find((t) => t.verified_at)!;
+
+    const recente = linha.verified_at;
+    linha.verified_at = new Date(Date.now() - 31 * 60_000).toISOString();
+    expect((await criar(data.token, { password: 'nova-senha-boa-7' })).status).toBe(403);
+    linha.verified_at = recente;
+    expect((await criar(data.token, { password: 'nova-senha-boa-7' })).status).toBe(200);
+  });
+
+  it('assentos do mesmo grupo dividem a senha', async () => {
+    for (const t of db.tenants!) t.group_id = 'tA';
+    await criar(TOKEN_A, { password: SENHA });
+    expect((await entrar('b@example.com', SENHA)).status).toBe(200);
+  });
+
+  it('recusa senha curta, repetida ou igual ao e-mail', async () => {
+    for (const password of ['curta', 'aaaaaaaaaaaa', 'a@example.com', 1234567890, undefined]) {
+      const res = await criar(TOKEN_A, { password });
+      expect(res.status).toBe(400);
+    }
+    expect(db.portal_passwords ?? []).toHaveLength(0);
+  });
+
+  it('avisa o dono por e-mail, sem a senha', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    await vi.waitFor(() => expect(sendEmail).toHaveBeenCalledTimes(1));
+    const msg = vi.mocked(sendEmail).mock.calls[0]![1];
+    expect(msg.to).toBe('a@example.com');
+    expect(JSON.stringify(msg)).not.toContain(SENHA);
   });
 });

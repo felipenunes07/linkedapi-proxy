@@ -49,8 +49,18 @@ import {
   seatRef,
   seatsInUse,
   tenantsDoGrupo,
+  LOGIN_LINK_TTL_MS,
   type PortalSession,
 } from '../lib/portal';
+import {
+  avisarSenhaAlterada,
+  entrarComSenha,
+  gravarSenha,
+  senhaAceitavel,
+  senhaDoGrupo,
+  tentarSenha,
+  SENHA_MAX,
+} from '../lib/senha';
 
 // Painel do cliente (F2.20/F2.21): o que o dashboard de uma API self-service
 // faz. O cliente paga no checkout e, sem operador no meio, conecta o LinkedIn
@@ -66,6 +76,9 @@ import {
 //   POST /portal/logout   revoga a sessao usada, ou todas ({ "all": true })
 //   POST /portal/session  troca um link do e-mail (uso unico) por uma sessao
 //   POST /portal/login    manda por e-mail um link novo de acesso
+//   POST /portal/password-login  entra com e-mail e senha (F2.48)
+//   GET  /portal/password  diz se ha senha e se a troca pede a atual
+//   PUT  /portal/password  cria ou troca a senha do painel
 //
 // Autenticacao: header X-PORTAL-TOKEN com a SESSAO (lk_portal_). O token
 // decide o tenant; NENHUM id vem do request (mesma regra do account_id no
@@ -88,6 +101,9 @@ const MAX_KEYS_PER_TENANT = 5;
 const MAX_KEY_CREATIONS_PER_TENANT = 30;
 const MAX_LOGIN_PER_IP = 10;
 const MAX_LOGIN_PER_EMAIL = 3;
+const MAX_PASSWORD_LOGIN_PER_IP = 30;
+const MAX_PASSWORD_LOGIN_PER_EMAIL = 15;
+const MAX_PASSWORD_CHANGES_PER_TENANT = 10;
 const MAX_SESSION_PER_IP = 30;
 const MAX_TOKEN_LENGTH = 200;
 const MAX_EMAIL = 150;
@@ -1083,6 +1099,121 @@ portal.post('/login', async (c) => {
     fireAndForget(c, () => enviarLinkDeAcesso(c.env, normalizado));
   }
   return c.json({ ok: true });
+});
+
+// Entrar com e-mail e senha. Falha responde SEMPRE o mesmo 401, exista ou nao a
+// conta, e os tetos abaixo contam igual nos dois casos (sem oraculo).
+portal.post('/password-login', async (c) => {
+  const kv = c.env.RATE_LIMIT;
+  if (!kv) {
+    return c.json({ error: 'rate_limit_unavailable' }, 500);
+  }
+  const semJson = jsonExigido(c);
+  if (semJson) return semJson;
+
+  const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
+  if (
+    (await bumpAttempts(kv, attemptKey('portal-password-ip', ip))) > MAX_PASSWORD_LOGIN_PER_IP
+  ) {
+    return c.json({ error: 'rate_limited' }, 429);
+  }
+
+  const body = await lerCorpo(c);
+  if (!body) {
+    return c.json({ error: 'invalid_json' }, 400);
+  }
+  const { email, password } = body;
+  if (typeof email !== 'string' || email.length > MAX_EMAIL || !emailValido(email.trim())) {
+    return c.json({ error: 'invalid_email' }, 400);
+  }
+  if (typeof password !== 'string' || password.length === 0 || password.length > SENHA_MAX) {
+    return c.json({ error: 'invalid_credentials' }, 401);
+  }
+  const normalizado = email.trim().toLowerCase();
+  const porEmail = await bumpAttempts(
+    kv,
+    attemptKey('portal-password-email', await hashApiKey(normalizado)),
+  );
+  if (porEmail > MAX_PASSWORD_LOGIN_PER_EMAIL) {
+    return c.json({ error: 'rate_limited' }, 429);
+  }
+
+  const sessao = await entrarComSenha(c.env, normalizado, password);
+  if (!sessao) {
+    return c.json({ error: 'invalid_credentials' }, 401);
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({ ok: true, data: { token: sessao.token, expires_at: sessao.expiresAt } });
+});
+
+// Quem acabou de abrir o link do e-mail provou que e o dono: troca a senha sem
+// a atual. E o caminho de quem esqueceu.
+function recemVerificada(s: PortalSession): boolean {
+  return s.verifiedAt !== null && Date.now() - Date.parse(s.verifiedAt) < LOGIN_LINK_TTL_MS;
+}
+
+portal.get('/password', async (c) => {
+  const s = await gate(c);
+  if (s instanceof Response) return s;
+  const existe = (await senhaDoGrupo(c.env, s.groupId)) !== null;
+  return c.json({
+    ok: true,
+    data: { has_password: existe, needs_current: existe && !recemVerificada(s) },
+  });
+});
+
+portal.put('/password', async (c) => {
+  const s = await gate(c);
+  if (s instanceof Response) return s;
+  const semJson = jsonExigido(c);
+  if (semJson) return semJson;
+
+  const tentativas = await bumpAttempts(
+    c.env.RATE_LIMIT,
+    attemptKey('portal-password-change', s.groupId),
+  );
+  if (tentativas > MAX_PASSWORD_CHANGES_PER_TENANT) {
+    return c.json({ error: 'rate_limited' }, 429);
+  }
+
+  const body = await lerCorpo(c);
+  const nova = body?.password;
+  const atual = body?.current_password;
+  if (!senhaAceitavel(nova, s.contactEmail)) {
+    return c.json({ error: 'weak_password' }, 400);
+  }
+  const guardada = await senhaDoGrupo(c.env, s.groupId);
+  if (guardada && !recemVerificada(s)) {
+    if (typeof atual !== 'string' || atual.length === 0) {
+      return c.json({ error: 'current_password_required' }, 403);
+    }
+    // 403 e nao 401: a sessao continua boa, o painel nao deve deslogar.
+    if (atual.length > SENHA_MAX || !(await tentarSenha(c.env, s.groupId, atual, guardada))) {
+      return c.json({ error: 'wrong_password' }, 403);
+    }
+  }
+
+  await gravarSenha(c.env, s.groupId, nova);
+  if (guardada) {
+    // Trocou: quem entrou com a senha antiga, ou tem um link velho, sai.
+    const grupo = await tenantsDoGrupo(c.env, s.tenantId);
+    await supabaseUpdate(
+      c.env,
+      'portal_tokens',
+      {
+        tenant_id: `in.(${grupo.map((t) => t.id).join(',')})`,
+        token_hash: `neq.${s.tokenHash}`,
+        kind: 'in.(session,link)',
+        status: 'eq.active',
+      },
+      { status: 'revoked' },
+    );
+  }
+  const email = s.contactEmail;
+  if (email && emailConfigured(c.env)) {
+    fireAndForget(c, () => avisarSenhaAlterada(c.env, email, !guardada));
+  }
+  return c.json({ ok: true, data: { has_password: true } });
 });
 
 portal.post('/reactivate', async (c) => {
