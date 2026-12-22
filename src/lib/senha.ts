@@ -1,60 +1,20 @@
 import type { Env } from '../types';
-import { supabaseInsert, supabaseRpcSelect, supabaseSelect, supabaseUpdate } from './supabase';
+import { supabaseRpc, supabaseRpcSelect, supabaseSelect, supabaseUpdate } from './supabase';
 import { assinaturaValendo } from './billing';
 import { sendEmail } from './email';
-import { createPortalToken } from './portal';
+import { hashApiKey } from './hash';
+import { createPortalToken, tenantsDoGrupo } from './portal';
 
-// Senha opcional do painel (F2.48). Uma por GRUPO de assentos, so o hash no
-// banco. Quem esquece entra pelo link do e-mail e cria outra.
+// Senha opcional do painel (F2.48). Uma por GRUPO de assentos. O bcrypt roda no
+// banco (migration 0023); daqui sai so o SHA-256, nunca a senha.
 
 export const SENHA_MIN = 10;
 export const SENHA_MAX = 128;
-const MAX_TENTATIVAS_POR_GRUPO = 20;
+const MAX_TENTATIVAS_POR_GRUPO = 50;
 
-// O Workers recusa mais de 100 mil iteracoes de PBKDF2 por chamada. Encadear
-// seis chamadas (a saida de uma e a entrada da outra) da as 600 mil da OWASP.
-const RODADAS = 6;
-const ITERACOES = 100_000;
-const FORMATO = /^pbkdf2-sha256\$(\d{1,2})\$(\d{1,6})\$([0-9a-f]{32})\$([0-9a-f]{64})$/;
-
-function paraHex(bytes: Uint8Array): string {
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function deHex(hex: string): Uint8Array {
-  return Uint8Array.from(hex.match(/../g) ?? [], (par) => parseInt(par, 16));
-}
-
-async function derivar(
-  senha: string,
-  salt: Uint8Array,
-  rodadas: number,
-  iterations: number,
-): Promise<Uint8Array> {
-  let entrada = new TextEncoder().encode(senha.normalize('NFKC'));
-  for (let i = 0; i < rodadas; i += 1) {
-    const chave = await crypto.subtle.importKey('raw', entrada, 'PBKDF2', false, ['deriveBits']);
-    entrada = new Uint8Array(
-      await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, chave, 256),
-    );
-  }
-  return entrada;
-}
-
-export async function hashSenha(senha: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const hash = await derivar(senha, salt, RODADAS, ITERACOES);
-  return `pbkdf2-sha256$${RODADAS}$${ITERACOES}$${paraHex(salt)}$${paraHex(hash)}`;
-}
-
-export async function conferirSenha(senha: string, guardado: string): Promise<boolean> {
-  const m = FORMATO.exec(guardado);
-  if (!m) return false;
-  const obtido = await derivar(senha, deHex(m[3]!), Number(m[1]), Number(m[2]));
-  const esperado = deHex(m[4]!);
-  let diferenca = 0;
-  for (let i = 0; i < esperado.length; i += 1) diferenca |= obtido[i]! ^ esperado[i]!;
-  return diferenca === 0;
+// O prefixo impede testar aqui SHA-256 de senhas vazadas de outros sites.
+function digest(senha: string): Promise<string> {
+  return hashApiKey(`plugin-painel:${senha.normalize('NFKC')}`);
 }
 
 export function senhaAceitavel(senha: unknown, email: string | null): senha is string {
@@ -64,57 +24,56 @@ export function senhaAceitavel(senha: unknown, email: string | null): senha is s
   return new Set(senha).size >= 4 && senha.trim().toLowerCase() !== email;
 }
 
-export async function senhaDoGrupo(env: Env, groupId: string): Promise<string | null> {
-  const rows = await supabaseSelect<{ password_hash: string }>(env, 'portal_passwords', {
+// Versao da senha gravada, ou null se o grupo ainda nao tem uma.
+export async function versaoDaSenha(env: Env, groupId: string): Promise<string | null> {
+  const rows = await supabaseSelect<{ updated_at: string }>(env, 'portal_passwords', {
     group_id: `eq.${groupId}`,
-    select: 'password_hash',
+    select: 'updated_at',
     limit: '1',
   });
-  return rows[0]?.password_hash ?? null;
+  return rows[0]?.updated_at ?? null;
 }
 
-// Conta a tentativa ANTES de conferir. Acerto zera o contador.
-export async function tentarSenha(
+// Conta a tentativa e confere. Devolve a versao da senha se confere.
+export async function conferirSenha(
   env: Env,
   groupId: string,
   senha: string,
-  guardado: string,
-): Promise<boolean> {
-  const [tentativa] = await supabaseRpcSelect<{ allowed: boolean }>(env, 'portal_password_attempt', {
+): Promise<string | null> {
+  const [r] = await supabaseRpcSelect<{ version: string | null }>(env, 'check_portal_password', {
     p_group: groupId,
+    p_digest: await digest(senha),
     p_max: MAX_TENTATIVAS_POR_GRUPO,
   });
-  const confere = await conferirSenha(senha, guardado);
-  if (!tentativa?.allowed || !confere) return false;
-  await supabaseUpdate(env, 'portal_passwords', { group_id: `eq.${groupId}` }, { failed_count: 0 });
-  return true;
+  return r?.version ?? null;
 }
 
 export async function gravarSenha(env: Env, groupId: string, senha: string): Promise<void> {
-  const password_hash = await hashSenha(senha);
-  const trocadas = await supabaseUpdate(
-    env,
-    'portal_passwords',
-    { group_id: `eq.${groupId}` },
-    { password_hash, failed_count: 0, updated_at: new Date().toISOString() },
-  );
-  if (trocadas.length === 0) {
-    await supabaseInsert(env, 'portal_passwords', { group_id: groupId, password_hash });
-  }
+  await supabaseRpc(env, 'set_portal_password', { p_group: groupId, p_digest: await digest(senha) });
+}
+
+// E-mail de quem abriu o grupo (o assento mais antigo). So o link enviado a ELE
+// prova a posse da senha: cada assento novo leva o e-mail que se digitar no
+// checkout, entao com uma sessao roubada bastava comprar um para "verificar".
+export async function emailDoDono(env: Env, tenantId: string): Promise<string | null> {
+  const [primeiro] = await tenantsDoGrupo(env, tenantId);
+  if (!primeiro) return null;
+  const rows = await supabaseSelect<{ contact_email: string | null }>(env, 'tenants', {
+    id: `eq.${primeiro.id}`,
+    select: 'contact_email',
+    limit: '1',
+  });
+  return rows[0]?.contact_email ?? null;
 }
 
 interface CandidatoRow {
   tenant_id: string;
   group_id: string;
-  password_hash: string;
   status: string;
   access_until: string | null;
 }
 
-// Conta sem senha ou inexistente tambem custa uma derivacao: sem isso o tempo
-// de resposta diria quais e-mails tem senha.
-const HASH_FALSO = `pbkdf2-sha256$${RODADAS}$${ITERACOES}$${'0'.repeat(32)}$${'0'.repeat(64)}`;
-const GRUPO_FALSO = '00000000-0000-0000-0000-000000000000';
+const GRUPO_INEXISTENTE = '00000000-0000-0000-0000-000000000000';
 
 // null para qualquer falha (conta inexistente, sem senha, senha errada ou
 // tentativas esgotadas): quem chama responde igual em todos os casos.
@@ -133,13 +92,24 @@ export async function entrarComSenha(
     if (!porGrupo.has(l.group_id)) porGrupo.set(l.group_id, l);
   }
   if (porGrupo.size === 0) {
-    await tentarSenha(env, GRUPO_FALSO, senha, HASH_FALSO);
+    // Mesmo custo de uma conta real, para o tempo nao denunciar.
+    await conferirSenha(env, GRUPO_INEXISTENTE, senha);
     return null;
   }
   for (const c of porGrupo.values()) {
-    if (await tentarSenha(env, c.group_id, senha, c.password_hash)) {
-      return createPortalToken(env, c.tenant_id);
-    }
+    const versao = await conferirSenha(env, c.group_id, senha);
+    if (!versao) continue;
+    const sessao = await createPortalToken(env, c.tenant_id);
+    if ((await versaoDaSenha(env, c.group_id)) === versao) return sessao;
+    // A senha foi trocada enquanto entravamos: a troca ja derrubou as sessoes
+    // antigas, e esta nasceu depois dela.
+    await supabaseUpdate(
+      env,
+      'portal_tokens',
+      { token_hash: `eq.${await hashApiKey(sessao.token)}` },
+      { status: 'revoked' },
+    );
+    return null;
   }
   return null;
 }

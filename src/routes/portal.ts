@@ -54,11 +54,12 @@ import {
 } from '../lib/portal';
 import {
   avisarSenhaAlterada,
+  conferirSenha,
+  emailDoDono,
   entrarComSenha,
   gravarSenha,
   senhaAceitavel,
-  senhaDoGrupo,
-  tentarSenha,
+  versaoDaSenha,
   SENHA_MAX,
 } from '../lib/senha';
 
@@ -102,7 +103,7 @@ const MAX_KEY_CREATIONS_PER_TENANT = 30;
 const MAX_LOGIN_PER_IP = 10;
 const MAX_LOGIN_PER_EMAIL = 3;
 const MAX_PASSWORD_LOGIN_PER_IP = 30;
-const MAX_PASSWORD_LOGIN_PER_EMAIL = 15;
+const MAX_PASSWORD_LOGIN_PER_EMAIL_AND_IP = 10;
 const MAX_PASSWORD_CHANGES_PER_TENANT = 10;
 const MAX_SESSION_PER_IP = 30;
 const MAX_TOKEN_LENGTH = 200;
@@ -1091,9 +1092,12 @@ portal.post('/login', async (c) => {
   const normalizado = email.trim().toLowerCase();
   // Teto por e-mail (hash; KV nunca guarda dado pessoal em claro): ninguem
   // usa esta rota para lotar a caixa de um terceiro.
+  // Por hora e nao por dia: o link e a recuperacao da senha, e tres pedidos de
+  // um estranho deixavam o dono sem ela ate a virada (F2.48).
+  const hora = new Date().toISOString().slice(11, 13);
   const porEmail = await bumpAttempts(
     kv,
-    attemptKey('portal-login-email', await hashApiKey(normalizado)),
+    attemptKey('portal-login-email', `${await hashApiKey(normalizado)}:${hora}`),
   );
   if (porEmail <= MAX_LOGIN_PER_EMAIL) {
     fireAndForget(c, () => enviarLinkDeAcesso(c.env, normalizado));
@@ -1130,11 +1134,12 @@ portal.post('/password-login', async (c) => {
     return c.json({ error: 'invalid_credentials' }, 401);
   }
   const normalizado = email.trim().toLowerCase();
+  // Por e-mail E IP: so por e-mail, qualquer um trancava a conta alheia pelo dia.
   const porEmail = await bumpAttempts(
     kv,
-    attemptKey('portal-password-email', await hashApiKey(normalizado)),
+    attemptKey('portal-password-email', await hashApiKey(`${normalizado}|${ip}`)),
   );
-  if (porEmail > MAX_PASSWORD_LOGIN_PER_EMAIL) {
+  if (porEmail > MAX_PASSWORD_LOGIN_PER_EMAIL_AND_IP) {
     return c.json({ error: 'rate_limited' }, 429);
   }
 
@@ -1146,19 +1151,32 @@ portal.post('/password-login', async (c) => {
   return c.json({ ok: true, data: { token: sessao.token, expires_at: sessao.expiresAt } });
 });
 
-// Quem acabou de abrir o link do e-mail provou que e o dono: troca a senha sem
-// a atual. E o caminho de quem esqueceu.
-function recemVerificada(s: PortalSession): boolean {
-  return s.verifiedAt !== null && Date.now() - Date.parse(s.verifiedAt) < LOGIN_LINK_TTL_MS;
+// Quem acabou de abrir o link enviado ao dono do grupo provou quem e: so assim
+// se cria a senha, ou se troca sem a atual. Criar tambem exige porque uma
+// sessao roubada (14 dias, encerravel) viraria acesso permanente.
+function provouSerDono(s: PortalSession, dono: string | null): boolean {
+  return (
+    dono !== null &&
+    s.contactEmail === dono &&
+    s.verifiedAt !== null &&
+    Date.now() - Date.parse(s.verifiedAt) < LOGIN_LINK_TTL_MS
+  );
 }
 
 portal.get('/password', async (c) => {
   const s = await gate(c);
   if (s instanceof Response) return s;
-  const existe = (await senhaDoGrupo(c.env, s.groupId)) !== null;
+  const [versao, dono] = await Promise.all([
+    versaoDaSenha(c.env, s.groupId),
+    emailDoDono(c.env, s.tenantId),
+  ]);
   return c.json({
     ok: true,
-    data: { has_password: existe, needs_current: existe && !recemVerificada(s) },
+    data: {
+      has_password: versao !== null,
+      verified: provouSerDono(s, dono),
+      owner_email: dono,
+    },
   });
 });
 
@@ -1168,50 +1186,53 @@ portal.put('/password', async (c) => {
   const semJson = jsonExigido(c);
   if (semJson) return semJson;
 
+  const body = await lerCorpo(c);
+  const nova = body?.password;
+  const atual = body?.current_password;
+  const dono = await emailDoDono(c.env, s.tenantId);
+  if (!senhaAceitavel(nova, dono)) {
+    return c.json({ error: 'weak_password' }, 400);
+  }
+  const verificada = provouSerDono(s, dono);
+  // Contador proprio para quem provou: uma sessao roubada nao gasta o dele.
   const tentativas = await bumpAttempts(
     c.env.RATE_LIMIT,
-    attemptKey('portal-password-change', s.groupId),
+    attemptKey(verificada ? 'portal-password-owner' : 'portal-password-change', s.groupId),
   );
   if (tentativas > MAX_PASSWORD_CHANGES_PER_TENANT) {
     return c.json({ error: 'rate_limited' }, 429);
   }
 
-  const body = await lerCorpo(c);
-  const nova = body?.password;
-  const atual = body?.current_password;
-  if (!senhaAceitavel(nova, s.contactEmail)) {
-    return c.json({ error: 'weak_password' }, 400);
-  }
-  const guardada = await senhaDoGrupo(c.env, s.groupId);
-  if (guardada && !recemVerificada(s)) {
+  const tinhaSenha = (await versaoDaSenha(c.env, s.groupId)) !== null;
+  if (!verificada) {
+    if (!tinhaSenha) {
+      return c.json({ error: 'email_link_required' }, 403);
+    }
     if (typeof atual !== 'string' || atual.length === 0) {
       return c.json({ error: 'current_password_required' }, 403);
     }
     // 403 e nao 401: a sessao continua boa, o painel nao deve deslogar.
-    if (atual.length > SENHA_MAX || !(await tentarSenha(c.env, s.groupId, atual, guardada))) {
+    if (atual.length > SENHA_MAX || !(await conferirSenha(c.env, s.groupId, atual))) {
       return c.json({ error: 'wrong_password' }, 403);
     }
   }
 
   await gravarSenha(c.env, s.groupId, nova);
-  if (guardada) {
-    // Trocou: quem entrou com a senha antiga, ou tem um link velho, sai.
-    const grupo = await tenantsDoGrupo(c.env, s.tenantId);
-    await supabaseUpdate(
-      c.env,
-      'portal_tokens',
-      {
-        tenant_id: `in.(${grupo.map((t) => t.id).join(',')})`,
-        token_hash: `neq.${s.tokenHash}`,
-        kind: 'in.(session,link)',
-        status: 'eq.active',
-      },
-      { status: 'revoked' },
-    );
-  }
-  const email = s.contactEmail;
-  if (email && emailConfigured(c.env)) {
-    fireAndForget(c, () => avisarSenhaAlterada(c.env, email, !guardada));
+  // Quem entrou antes, com a senha antiga ou um link velho, sai.
+  const grupo = await tenantsDoGrupo(c.env, s.tenantId);
+  const ids = grupo.length > 0 ? grupo.map((t) => t.id) : [s.tenantId];
+  await supabaseUpdate(
+    c.env,
+    'portal_tokens',
+    {
+      tenant_id: `in.(${ids.join(',')})`,
+      token_hash: `neq.${s.tokenHash}`,
+      status: 'eq.active',
+    },
+    { status: 'revoked' },
+  );
+  if (dono && emailConfigured(c.env)) {
+    fireAndForget(c, () => avisarSenhaAlterada(c.env, dono, !tinhaSenha));
   }
   return c.json({ ok: true, data: { has_password: true } });
 });

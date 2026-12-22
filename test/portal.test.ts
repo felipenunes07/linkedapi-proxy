@@ -82,11 +82,13 @@ vi.mock('../src/lib/supabase', () => ({
     },
   ),
   supabaseRpcSelect: vi.fn(async (_env: Env, fn: string, args: Row) => {
-    if (fn === 'portal_password_attempt') {
+    if (fn === 'check_portal_password') {
       const linha = (db.portal_passwords ?? []).find((p) => p.group_id === args.p_group);
-      if (!linha) return [];
-      linha.failed_count = Number(linha.failed_count ?? 0) + 1;
-      return [{ allowed: Number(linha.failed_count) <= Number(args.p_max) }];
+      if (!linha) return [{ version: null }];
+      linha.failed_count = Number(linha.failed_count) + 1;
+      const ok = linha.password_hash === `bf:${args.p_digest}` && Number(linha.failed_count) <= Number(args.p_max);
+      if (ok) linha.failed_count = 0;
+      return [{ version: ok ? linha.updated_at : null }];
     }
     if (fn === 'find_portal_passwords') {
       return (db.tenants ?? [])
@@ -96,7 +98,7 @@ vi.mock('../src/lib/supabase', () => ({
           const sub = (db.billing_subscriptions ?? []).find(
             (b) => b.tenant_id === t.id && b.status !== 'pending',
           );
-          return senha && sub ? [{ ...senha, ...sub }] : [];
+          return senha && sub ? [{ group_id: senha.group_id, ...sub }] : [];
         });
     }
     if (fn !== 'find_tenants_by_contact_email') return [];
@@ -108,7 +110,15 @@ vi.mock('../src/lib/supabase', () => ({
   supabaseDelete: vi.fn(async (_env: Env, table: string, filters: Record<string, string>) => {
     db[table] = (db[table] ?? []).filter((r) => !matches(r, filters));
   }),
-  supabaseRpc: vi.fn(async () => undefined),
+  supabaseRpc: vi.fn(async (_env: Env, fn: string, args: Row) => {
+    if (fn !== 'set_portal_password') return;
+    seq += 1;
+    const nova = { group_id: args.p_group, password_hash: `bf:${args.p_digest}`, failed_count: 0, updated_at: `v${seq}` };
+    db.portal_passwords = [
+      ...(db.portal_passwords ?? []).filter((p) => p.group_id !== args.p_group),
+      nova,
+    ];
+  }),
 }));
 
 vi.mock('../src/lib/unipile', () => ({
@@ -1348,6 +1358,13 @@ describe('portal: senha do painel (F2.48)', () => {
     req('/portal/password', { method: 'PUT', token, body }, env);
   const entrar = (email: string, password: unknown, env?: Env) =>
     req('/portal/password-login', { method: 'POST', body: { email, password } }, env);
+  const verificar = (id: string, quando = new Date().toISOString()) => {
+    db.portal_tokens!.find((x) => x.id === id)!.verified_at = quando;
+  };
+  beforeEach(() => {
+    verificar('pt-a');
+    verificar('pt-b');
+  });
 
   it('cria, guarda so o hash e entra com ela; a sessao vale para o proprio tenant', async () => {
     expect((await criar(TOKEN_A, { password: SENHA })).status).toBe(200);
@@ -1386,7 +1403,7 @@ describe('portal: senha do painel (F2.48)', () => {
 
   it('tentativas esgotadas: nem a senha certa entra, com o mesmo 401', async () => {
     await criar(TOKEN_A, { password: SENHA });
-    db.portal_passwords![0]!.failed_count = 20;
+    db.portal_passwords![0]!.failed_count = 50;
     const res = await entrar('a@example.com', SENHA);
     expect(res.status).toBe(401);
   });
@@ -1411,6 +1428,7 @@ describe('portal: senha do painel (F2.48)', () => {
 
   it('trocar exige a senha atual e derruba as outras sessoes', async () => {
     await criar(TOKEN_A, { password: SENHA });
+    verificar('pt-a', PASSADO);
     const outra = ((await (await entrar('a@example.com', SENHA)).json()) as { data: { token: string } })
       .data.token;
     const sem = await criar(TOKEN_A, { password: 'nova-senha-boa-7' });
@@ -1431,7 +1449,7 @@ describe('portal: senha do painel (F2.48)', () => {
     const link = await linkDoTenant('tA');
     const troca = await req('/portal/session', { method: 'POST', body: { token: link } });
     const { data } = (await troca.json()) as { data: { token: string } };
-    const linha = db.portal_tokens!.find((t) => t.verified_at)!;
+    const linha = db.portal_tokens!.find((t) => t.verified_at && !String(t.id).startsWith('pt-'))!;
 
     const recente = linha.verified_at;
     linha.verified_at = new Date(Date.now() - 31 * 60_000).toISOString();
@@ -1444,6 +1462,54 @@ describe('portal: senha do painel (F2.48)', () => {
     for (const t of db.tenants!) t.group_id = 'tA';
     await criar(TOKEN_A, { password: SENHA });
     expect((await entrar('b@example.com', SENHA)).status).toBe(200);
+  });
+
+  it('sessao sem prova de e-mail nao cria senha (sessao roubada nao vira acesso permanente)', async () => {
+    verificar('pt-a', PASSADO);
+    const res = await criar(TOKEN_A, { password: SENHA });
+    expect([res.status, await res.json()]).toEqual([403, { error: 'email_link_required' }]);
+    expect(db.portal_passwords ?? []).toHaveLength(0);
+  });
+
+  it('link do e-mail de um assento extra nao mexe na senha do dono do grupo', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    for (const t of db.tenants!) t.group_id = 'tA';
+    db.tenants!.find((t) => t.id === 'tB')!.created_at = '2026-09-09T00:00:00.000Z';
+    const res = await criar(TOKEN_B, { password: 'senha-do-atacante-1' });
+    expect([res.status, await res.json()]).toEqual([403, { error: 'current_password_required' }]);
+    expect((await entrar('a@example.com', SENHA)).status).toBe(200);
+  });
+
+  it('erros de um IP nao trancam o dono em outro', async () => {
+    const env = baseEnv();
+    await criar(TOKEN_A, { password: SENHA });
+    const de = (ip: string, password: string) =>
+      req('/portal/password-login', { method: 'POST', ip, body: { email: 'a@example.com', password } }, env);
+    for (let i = 0; i < 12; i += 1) await de('6.6.6.6', 'errada-errada');
+    expect((await de('6.6.6.6', SENHA)).status).toBe(429);
+    expect((await de('7.7.7.7', SENHA)).status).toBe(200);
+  });
+
+  it('sessao roubada nao gasta as tentativas de quem provou ser o dono', async () => {
+    const env = baseEnv();
+    await criar(TOKEN_A, { password: SENHA }, env);
+    verificar('pt-a', PASSADO);
+    for (let i = 0; i < 11; i += 1) await criar(TOKEN_A, { password: 'nova-senha-boa-7' }, env);
+    expect((await criar(TOKEN_A, { password: 'nova-senha-boa-7' }, env)).status).toBe(429);
+    verificar('pt-a');
+    expect((await criar(TOKEN_A, { password: 'nova-senha-boa-7' }, env)).status).toBe(200);
+  });
+
+  it('senha trocada durante o login: a sessao nascida com a antiga morre', async () => {
+    await criar(TOKEN_A, { password: SENHA });
+    const { supabaseInsert } = await import('../src/lib/supabase');
+    const original = vi.mocked(supabaseInsert).getMockImplementation()!;
+    vi.mocked(supabaseInsert).mockImplementationOnce(async (env, table, row) => {
+      db.portal_passwords![0]!.updated_at = 'trocada';
+      return original(env, table, row);
+    });
+    expect((await entrar('a@example.com', SENHA)).status).toBe(401);
+    expect(db.portal_tokens!.at(-1)!.status).toBe('revoked');
   });
 
   it('recusa senha curta, repetida ou igual ao e-mail', async () => {
