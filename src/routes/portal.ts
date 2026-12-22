@@ -596,10 +596,14 @@ portal.delete('/webhook', async (c) => {
 // Correcao do e-mail de contato (review I2): um erro de digitacao no checkout
 // mandaria as boas-vindas (e o acesso) para um terceiro. So ANTES do primeiro
 // pagamento: depois dele, o e-mail vira canal de acesso e trocar pede o
-// operador (senao uma sessao vazada viraria acesso permanente).
+// operador (senao uma sessao vazada viraria acesso permanente). Conta extra nao
+// troca nem antes: ela abre o painel do grupo e nasce com o e-mail do dono (F2.49).
 portal.put('/email', async (c) => {
   const s = await gate(c);
   if (s instanceof Response) return s;
+  if (s.groupId !== s.tenantId) {
+    return c.json({ error: 'email_locked' }, 409);
+  }
 
   const body = await lerCorpo(c);
   const email = body?.email;
