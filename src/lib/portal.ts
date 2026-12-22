@@ -46,6 +46,9 @@ export interface PortalSession {
   tenantName: string;
   contactEmail: string | null;
   tokenHash: string;
+  groupId: string;
+  // Quando a sessao nasceu de um link do e-mail; null nas demais (F2.48).
+  verifiedAt: string | null;
   limits: Record<RateLimitAction, number>;
 }
 
@@ -58,6 +61,7 @@ interface PortalTokenFullRow {
   kind: string;
   status: string;
   expires_at: string;
+  verified_at?: string | null;
 }
 
 // Por que um token nao serviu. So 'inexistente' conta como tentativa ruim no
@@ -68,6 +72,7 @@ export type MotivoToken = 'inexistente' | 'inativo';
 interface TenantRow {
   id: string;
   name: string;
+  group_id?: string | null;
   contact_email?: string | null;
   daily_message_limit?: number | null;
   daily_invitation_limit?: number | null;
@@ -103,6 +108,7 @@ function portalLink(env: Env, token: string): string | null {
 export async function createPortalToken(
   env: Env,
   tenantId: string,
+  opts: { peloEmail?: boolean } = {},
 ): Promise<{ token: string; expiresAt: string }> {
   const token = `lk_portal_${randomHex32()}`;
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
@@ -112,6 +118,7 @@ export async function createPortalToken(
     kind: 'session',
     status: 'active',
     expires_at: expiresAt,
+    verified_at: opts.peloEmail ? new Date().toISOString() : null,
   });
   return { token, expiresAt };
 }
@@ -306,7 +313,7 @@ export async function exchangeLinkToken(
   if (!tenants[0]) {
     return { motivo: 'inativo' };
   }
-  return createPortalToken(env, tenantId);
+  return createPortalToken(env, tenantId, { peloEmail: true });
 }
 
 // Sessao -> tenant. Token inexistente, revogado, expirado, de tenant suspenso
@@ -319,7 +326,7 @@ export async function resolvePortalToken(
   const tokenHash = await hashApiKey(token);
   const rows = await supabaseSelect<PortalTokenFullRow>(env, 'portal_tokens', {
     token_hash: `eq.${tokenHash}`,
-    select: 'tenant_id,kind,status,expires_at',
+    select: 'tenant_id,kind,status,expires_at,verified_at',
     limit: '1',
   });
   const row = rows[0];
@@ -336,7 +343,7 @@ export async function resolvePortalToken(
   const tenants = await supabaseSelect<TenantRow>(env, 'tenants', {
     id: `eq.${row.tenant_id}`,
     status: 'eq.active',
-    select: 'id,name,contact_email,daily_message_limit,daily_invitation_limit',
+    select: 'id,name,group_id,contact_email,daily_message_limit,daily_invitation_limit',
     limit: '1',
   });
   const tenant = tenants[0];
@@ -349,6 +356,8 @@ export async function resolvePortalToken(
       tenantName: tenant.name,
       contactEmail: tenant.contact_email ?? null,
       tokenHash,
+      groupId: groupIdOf(tenant),
+      verifiedAt: row.verified_at ?? null,
       limits: effectiveLimits(tenant),
     },
   };
