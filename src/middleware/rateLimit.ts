@@ -130,10 +130,19 @@ export async function recordUsage(
 ): Promise<void> {
   if (amount <= 0) return;
   const key = counterKey(tenantId, action);
-  const current = Number((await kv.get(key)) ?? '0');
-  await kv.put(key, String(current + amount), {
-    expirationTtl: COUNTER_TTL_SECONDS,
-  });
+  const grava = async () => {
+    const current = Number((await kv.get(key)) ?? '0');
+    await kv.put(key, String(current + amount), { expirationTtl: COUNTER_TTL_SECONDS });
+  };
+  // A escrita ja saiu no LinkedIn: falhar aqui viraria 500 e o cliente
+  // mandaria a mesma mensagem de novo. O KV recusa acima de ~1 gravacao por
+  // segundo na mesma chave, entao uma segunda tentativa costuma bastar.
+  try {
+    await grava();
+  } catch {
+    await new Promise((r) => setTimeout(r, 1100));
+    await grava().catch(() => console.error(`usage_not_recorded: ${action}`));
+  }
 }
 
 // Uso persistente (fase 2): o contador KV expira em 2 dias; o historico para

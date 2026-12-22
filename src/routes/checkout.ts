@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../types';
 import { reserveCaktoSeat } from '../lib/capacidadeCakto';
 import { supabaseInsert, supabaseDelete, supabaseSelect, supabaseUpdate } from '../lib/supabase';
-import { attemptKey, bumpAttempts } from '../lib/throttle';
+import { attemptKey, bumpAttempts, bumpVolume } from '../lib/throttle';
 import { hashApiKey } from '../lib/hash';
 import { randomHex32 } from '../lib/random';
 import { linkDeCheckout } from '../lib/cakto';
@@ -194,11 +194,11 @@ checkout.post('/', async (c) => {
   }
 
   const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
-  const porIp = await bumpAttempts(kv, attemptKey('checkout-ip', ip));
+  const porIp = await bumpVolume(kv, attemptKey('checkout-ip', ip));
   if (porIp > MAX_ATTEMPTS_PER_IP) {
     return c.json({ error: 'rate_limited' }, 429);
   }
-  const global = await bumpAttempts(kv, attemptKey('checkout-global', 'all'));
+  const global = await bumpVolume(kv, attemptKey('checkout-global', 'all'));
   if (global > MAX_ATTEMPTS_GLOBAL) {
     return c.json({ error: 'rate_limited' }, 429);
   }

@@ -20,7 +20,7 @@ import { aplicarEfeitoDeAcesso, statusAoReativar, type EfeitoDeAcesso } from '..
 import { confirmarRetorno } from '../lib/retornoCakto';
 import { assinaturaValida, metodoDoPedido } from '../lib/cakto';
 import { fireAndForget } from '../lib/async';
-import { attemptKey, bumpAttempts } from '../lib/throttle';
+import { attemptKey, bumpVolume } from '../lib/throttle';
 
 // Hooks de evento (fase 2). Quatro rotas publicas, todas atras de secret
 // compartilhado configurado na origem (fail-closed: sem o secret no env, a
@@ -99,7 +99,7 @@ async function gate(
     return c.json({ error: 'unauthorized' }, 401);
   }
   const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
-  if ((await bumpAttempts(kv, attemptKey('hook-ip', ip))) > HOOK_IP_DAILY_LIMIT) {
+  if ((await bumpVolume(kv, attemptKey('hook-ip', ip))) > HOOK_IP_DAILY_LIMIT) {
     if (naoTravar) {
       console.error('billing_throttled');
       return c.json({ ok: true, ignored: true });
@@ -115,7 +115,7 @@ async function entityThrottled(
   scope: keyof typeof ENTITY_DAILY_LIMITS,
   id: string,
 ): Promise<boolean> {
-  const attempts = await bumpAttempts(
+  const attempts = await bumpVolume(
     c.env.RATE_LIMIT,
     attemptKey(scope, id),
   );
@@ -888,7 +888,7 @@ eventHooks.post('/cakto', async (c) => {
   if (!valida) return c.json({ error: 'unauthorized' }, 401);
 
   const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
-  if ((await bumpAttempts(kv, attemptKey('hook-ip', ip))) > HOOK_IP_DAILY_LIMIT) {
+  if ((await bumpVolume(kv, attemptKey('hook-ip', ip))) > HOOK_IP_DAILY_LIMIT) {
     console.error('cakto_throttled');
     return c.json({ ok: true, ignored: true });
   }
