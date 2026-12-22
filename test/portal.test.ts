@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Env } from '../src/types';
 import { memoryKV } from './helpers';
 import { hashApiKey } from '../src/lib/hash';
-import { seatRef } from '../src/lib/portal';
+import { enviarBoasVindas, seatRef } from '../src/lib/portal';
 import { DAILY_LIMITS } from '../src/lib/limits';
 
 // Painel do cliente (F2.20 + endurecimento F2.21): o cliente conecta o
@@ -101,6 +101,10 @@ vi.mock('../src/lib/supabase', () => ({
           return senha && sub ? [{ group_id: senha.group_id, ...sub }] : [];
         });
     }
+    if (fn === 'reserve_cakto_checkout') {
+      db.billing_subscriptions!.push({ tenant_id: args.p_tenant, status: 'pending', provider: 'cakto' });
+      return [{ reserved: true }];
+    }
     if (fn !== 'find_tenants_by_contact_email') return [];
     const alvo = String(args.p_email).trim().toLowerCase();
     return (db.tenants ?? [])
@@ -130,7 +134,7 @@ vi.mock('../src/lib/unipile', () => ({
       }),
   ),
   getAccount: vi.fn(),
-  listAccounts: vi.fn(),
+  listAccounts: vi.fn(async () => Response.json({ items: [] })),
 }));
 
 vi.mock('../src/lib/email', () => ({
@@ -139,6 +143,8 @@ vi.mock('../src/lib/email', () => ({
 }));
 
 vi.mock('../src/lib/asaas', () => ({
+  createCustomer: vi.fn(async () => 'cus_extra'),
+  createPixAutomaticAuthorization: vi.fn(async () => ({ authorizationId: 'auth_extra', qr: null })),
   updateCustomerEmail: vi.fn(async () => true),
   getSubscription: vi.fn(async () => ({
     nextDueDate: '2026-10-13',
@@ -153,6 +159,7 @@ import app from '../src/index';
 import { createHostedAuthLink } from '../src/lib/unipile';
 import { sendEmail } from '../src/lib/email';
 import {
+  createCustomer,
   updateCustomerEmail,
   cancelSubscription,
   cancelPixAutomaticAuthorization,
@@ -1526,5 +1533,97 @@ describe('portal: senha do painel (F2.48)', () => {
     const msg = vi.mocked(sendEmail).mock.calls[0]![1];
     expect(msg.to).toBe('a@example.com');
     expect(JSON.stringify(msg)).not.toContain(SENHA);
+  });
+});
+
+// Sessao roubada compra uma conta extra com o e-mail do atacante. A conta entra
+// no grupo da vitima, entao o acesso dela por e-mail tem que ser o do dono.
+describe('portal: conta extra e do dono do grupo (F2.49)', () => {
+  const INVASOR = 'invasor@example.com';
+  const GATEWAYS: [string, Partial<Env>][] = [
+    ['asaas', { ASAAS_API_KEY: 'asaas-key' }],
+    [
+      'cakto',
+      {
+        PAYMENT_PROVIDER: 'cakto',
+        CAKTO_WEBHOOK_SECRET: 'segredo-webhook',
+        CAKTO_OFFER_ID: 'mensal',
+      },
+    ],
+  ];
+
+  async function comprarExtra(sessao: string, env: Env): Promise<{ extra: Row; token: string }> {
+    const seat = await req('/portal/seat', { method: 'POST', token: sessao }, env);
+    const { data } = (await seat.json()) as { data: { seat_token: string } };
+    const res = await req(
+      '/checkout',
+      {
+        method: 'POST',
+        token: sessao,
+        body: { name: 'Invasor', email: INVASOR, cpf_cnpj: '529.982.247-25', seat_token: data.seat_token },
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: { portal: { token: string } } };
+    return { extra: db.tenants!.at(-1)!, token: corpo.data.portal.token };
+  }
+
+  const pagar = (extra: Row) => {
+    db.billing_subscriptions!.find((b) => b.tenant_id === extra.id)!.status = 'active';
+  };
+  const pedirLink = async (email: string, env: Env) => {
+    vi.mocked(sendEmail).mockClear();
+    await req('/portal/login', { method: 'POST', body: { email } }, env);
+    await new Promise((r) => setTimeout(r, 0));
+    return vi.mocked(sendEmail).mock.calls.map((c) => c[1].to);
+  };
+
+  it.each(GATEWAYS)('%s: pagar com outro e-mail nao abre o painel do grupo', async (_nome, extraEnv) => {
+    const env = baseEnv(extraEnv);
+    const { extra, token } = await comprarExtra(TOKEN_A, env);
+    expect(extra.group_id).toBe('tA');
+    pagar(extra);
+    await req('/portal/logout', { method: 'POST', token: TOKEN_A, body: { all: true } }, env);
+    expect((await req('/portal/status', { token }, env)).status).toBe(401);
+
+    await enviarBoasVindas(env, String(extra.id));
+    expect(vi.mocked(sendEmail).mock.calls.map((c) => c[1].to)).toEqual(['a@example.com']);
+    expect(await pedirLink(INVASOR, env)).toEqual([]);
+    expect(await pedirLink('a@example.com', env)).toEqual(['a@example.com']);
+  });
+
+  it.each(GATEWAYS)('%s: conta extra pendente nao troca o e-mail', async (_nome, extraEnv) => {
+    const env = baseEnv(extraEnv);
+    const { extra, token } = await comprarExtra(TOKEN_A, env);
+    const troca = await req('/portal/email', { method: 'PUT', token, body: { email: INVASOR } }, env);
+    expect([troca.status, await troca.json()]).toEqual([409, { error: 'email_locked' }]);
+    expect(updateCustomerEmail).not.toHaveBeenCalled();
+    expect(extra.contact_email).toBe('a@example.com');
+  });
+
+  it('o cadastro no Asaas tambem usa o e-mail do dono', async () => {
+    await comprarExtra(TOKEN_A, baseEnv({ ASAAS_API_KEY: 'asaas-key' }));
+    expect(vi.mocked(createCustomer).mock.calls[0]![1].email).toBe('a@example.com');
+  });
+
+  it('comprada a partir de uma conta extra antiga: vale o e-mail do dono, nao o dela', async () => {
+    for (const t of db.tenants!) t.group_id = 'tA';
+    db.tenants!.find((t) => t.id === 'tB')!.created_at = '2026-09-09T00:00:00.000Z';
+    const { extra } = await comprarExtra(TOKEN_B, baseEnv({ ASAAS_API_KEY: 'asaas-key' }));
+    expect(extra.contact_email).toBe('a@example.com');
+  });
+
+  it('dono sem e-mail gravado: a venda segue, sem gravar o e-mail digitado', async () => {
+    db.tenants!.find((t) => t.id === 'tA')!.contact_email = null;
+    const { extra } = await comprarExtra(TOKEN_A, baseEnv({ ASAAS_API_KEY: 'asaas-key' }));
+    expect(extra.contact_email).toBeNull();
+  });
+
+  it('conta extra que ja existe com e-mail proprio continua entrando por ele', async () => {
+    for (const t of db.tenants!) t.group_id = 'tA';
+    const env = baseEnv();
+    expect(await pedirLink('b@example.com', env)).toEqual(['b@example.com']);
+    expect((await req('/portal/status', { token: TOKEN_B }, env)).status).toBe(200);
   });
 });
